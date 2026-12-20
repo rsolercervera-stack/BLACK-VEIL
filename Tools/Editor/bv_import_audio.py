@@ -115,3 +115,20 @@ def run(mode):
                         "{}.{} is empty (audio not assigned)".format(weapon_name, prop))
         log("AUDIO_OK={}".format(len(SOUND_FILES)))
     log("FINISHED=" + mode)
+
+
+# --- Automation entry point (UnrealEditor-Cmd -run=pythonscript) ---
+# The orchestrator passes the mode as a bare command-line token; fall back
+# to this script's default when launched from the editor Python console.
+def _requested_mode(default):
+    try:
+        cmd = unreal.SystemLibrary.get_command_line()
+    except Exception:
+        cmd = ""
+    for token in ("UPSERT", "CONFIGURE", "VERIFY", "CREATE", "IMPORT"):
+        if token in cmd:
+            return token
+    return default
+
+
+run(_requested_mode("IMPORT"))
