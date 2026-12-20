@@ -2,6 +2,22 @@
 
 Formato: cambios reales por versión (sin fechas de finalización falsas). Las entradas describen código presente en el repositorio; la compilación UE se anota aparte cuando exista.
 
+## [Sin publicar] — HOTFIX 014 (2026-12-21): correccion final del ejecutor de procesos (test 13)
+
+Motivo: en el PC del propietario, `TestProcessRunner.ps1` completo daba 19/20 (fallaba el test 13 de round-trip de argumentos) y `RunBlackVeil.ps1 -SelfTest` salia con 22 sin mostrar que prueba fallaba.
+
+### Causa raiz (verificada en codigo)
+
+- **La prueba, no el ejecutor**: en PowerShell 5.1, `ConvertFrom-Json` emite un array JSON de nivel superior como un solo objeto de pipeline; `@(ConvertFrom-Json)` lo envolvia en un array anidado (`Count=1`) y al hacer `-join` se imprimia `System.Object[]`. El ejecutor habia entregado los 10 argumentos correctamente; la comparacion nunca se ejecutaba.
+- **Ademas, un defecto latente del ejecutor**: `Format-BVProcessArgument` no doblaba las barras invertidas previas a una comilla interna, corrupto para combinaciones barra+comilla (demostrado con simulacion de la CRT: 7/34 casos mal). Corregido con el algoritmo estandar de Windows (el mismo de `subprocess.list2cmdline`).
+
+### Corregido
+
+- Test 13 reescrito: hijo Python escribe `sys.argv` a JSON UTF-8 en fichero; lectura explicita UTF-8 con desempaquetado determinista y comparacion ordinal estricta (numero, orden, tipos, longitudes, primer caracter diferente, argumento vacio) sobre 34 casos; segunda fase con un `.bat` sintetico en ruta con espacios que reproduce la construccion `cmd.exe /c` real de BuildGame/Setup/beta (sin Unreal).
+- Test 11 sin flooding de consola (`-NoTail`): volumen completo conservado en ficheros (~2 MB/stream) y resumen `stdoutBytes/stderrBytes/Duration/Deadlock`.
+- Consola numerada `[NN/20] ... PASS/FAIL` con detalle; `RunBlackVeil.ps1 -SelfTest` vuelca el veredicto por prueba en la consola principal. Informes TXT/JSON sin cambios de formato.
+- CI (windows-latest, PS 5.1, Python 3.14): suite **completa** del runner (antes solo `-Fast`, que ocultaba el test 13) + resumen del informe en el job summary.
+
 ## [Sin publicar] — Sesión 004 (2026-12-20): primera beta ejecutable de Windows
 
 Entorno de escritura sin Unreal: compilacion/empaquetado UE **pendientes de ejecutar en el PC del propietario** con el comando unico nuevo. Validacion aqui: estatica del repo + sintaxis PowerShell 5.1 real en GitHub Actions (windows-latest) + tests de logica de empaquetado sin Unreal en CI.

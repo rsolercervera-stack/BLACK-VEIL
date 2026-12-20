@@ -37,7 +37,7 @@ jobs:
   # Catches syntax errors (e.g. "$What:" interpolation) before the owner
   # downloads an update. No Unreal, no VS, no LFS, no secrets.
   powershell-syntax:
-    name: PowerShell 5.1 syntax + process-runner fast tests
+    name: PowerShell 5.1 syntax + process-runner tests
     runs-on: windows-latest
     permissions:
       contents: read
@@ -61,11 +61,24 @@ jobs:
       - name: Set up Python (process-runner tests only)
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.14"
 
-      - name: Fast process-runner self-test (no Unreal, no binary assets)
+      # HOTFIX 014: full 20-test suite on CI (previously -Fast skipped
+      # test 13, which then failed locally on the owner's PC). No Unreal.
+      - name: Full process-runner self-test (20 tests, no Unreal)
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\TestProcessRunner.ps1 -Fast
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\TestProcessRunner.ps1
+
+      - name: Append process-runner results to job summary
+        if: always()
+        shell: powershell
+        run: |
+          $report = Get-ChildItem -LiteralPath .\Tools\Logs -Filter "BVProcessRunner-*.txt" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if ($report) {
+            "## TestProcessRunner (full, HOTFIX 014)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding UTF8
+            "Report: $($report.Name)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding UTF8
+            Get-Content -LiteralPath $report.FullName -Tail 60 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding UTF8
+          }
 
       # Session 004: packaging-logic tests runnable without Unreal
       # (protected paths, output layout/markers, free-space checks,

@@ -98,3 +98,21 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
 - **Siguiente paso en el PC:** ejecutar el comando unico documentado en
   `Documentation/Build/BETA_WINDOWS.md` (primero LabPreview + `-SmokeTest`
   si se quiere la ruta mas corta) y confirmar menu/pausa/ajustes a mano.
+
+### [RESUELTO EN HOTFIX 014] Test 13 del ejecutor: falso negativo por desempaquetado JSON en PS 5.1
+
+- **Sintoma (PC del propietario):** `TestProcessRunner.ps1` completo: 19/20,
+  solo fallaba el test 13 con `recibidos=System.Object[]`; `RunBlackVeil.ps1
+  -SelfTest` terminaba con codigo 22 sin mostrar la prueba fallida.
+- **Causa raiz exacta:** la prueba hacia
+  `@(Get-Content -Raw | ConvertFrom-Json)`. En Windows PowerShell 5.1,
+  `ConvertFrom-Json` emite un array JSON raiz como un unico objeto (no
+  enumerado), asi que `@()` producia un array anidado de 1 elemento:
+  `Count=1 != 10` (fallo) y `-join` imprimia el tipo `System.Object[]`. El
+  ejecutor entregaba bien los argumentos; la comparacion nunca corria.
+- **Defecto latente adicional:** `Format-BVProcessArgument` no doblaba
+  barras invertidas antes de comillas internas (verificado por simulacion
+  CRT: corrompia 7/34 casos combinados). Corregido al algoritmo estandar.
+- **Prevencion:** test 13 reescrito con round-trip estricto por fichero JSON
+  UTF-8 (34 casos + fase .bat sintetica), CI ejecuta la suite completa en
+  Windows con Python 3.14, y la consola muestra `[NN/20] ... PASS/FAIL`.

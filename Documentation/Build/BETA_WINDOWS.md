@@ -25,6 +25,26 @@ anterior en `Previous`. Con `-Launch` abre el juego al terminar.
 detiene y te lo dice; nunca mata procesos ajenos). La compilación y la
 cocción son sin ventana de editor.
 
+## Actualizacion rapida a una build nueva (HOTFIX 014+)
+
+Si el constructor o las pruebas fallan, **detente**: no fuerces la beta.
+El orden seguro es siempre: actualizar -> pruebas -> beta.
+
+```powershell
+# 1) Actualizar el repo (fast-forward limpio; nunca mezcles Git con la build)
+git pull --ff-only
+# 2) Pruebas completas del ejecutor (20/20 deben pasar; veredicto por prueba en consola)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\RunBlackVeil.ps1 -SelfTest
+# 3) Pruebas de logica del empaquetador (sin Unreal)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\TestBlackVeilBeta.ps1 -SelfTest
+# 4)+5)+6) Beta LabPreview verificada, acceso directo y lanzamiento (un solo comando)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\BuildBlackVeilBeta.ps1 -Profile LabPreview -SmokeTest -CreateDesktopShortcut -Launch
+```
+
+El constructor nunca ejecuta Git y nunca abre el editor grafico. Si el
+paso 2 o el 3 fallan, corrige primero (el diagnostico de la beta queda en
+`Tools\Logs\BV_LastBetaDiagnostic.txt` con `-DiagnoseOnly`).
+
 ## Perfiles de contenido
 
 - **Automático (sin `-Profile`)**: usa el **Full** si el campo de
