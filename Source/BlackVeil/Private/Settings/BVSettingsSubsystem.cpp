@@ -4,6 +4,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
@@ -46,6 +47,25 @@ void UBVSettingsSubsystem::ClampSettings(FBVGameSettings& InOutSettings) const
 	InOutSettings.AmbienceVolume = FMath::Clamp(InOutSettings.AmbienceVolume, 0.0f, 1.0f);
 	InOutSettings.SubtitleScale = FMath::Clamp(InOutSettings.SubtitleScale, 0.5f, 2.0f);
 	InOutSettings.UiScale = FMath::Clamp(InOutSettings.UiScale, 0.5f, 2.0f);
+	InOutSettings.WindowMode = FMath::Clamp(InOutSettings.WindowMode, 0, 2);
+	InOutSettings.FieldOfView = FMath::Clamp(InOutSettings.FieldOfView, 60.0f, 120.0f);
+
+	int32* ScalabilityLevels[] =
+	{
+		&InOutSettings.TextureLevel,
+		&InOutSettings.ShadowLevel,
+		&InOutSettings.EffectsLevel,
+		&InOutSettings.PostProcessLevel,
+		&InOutSettings.ViewDistanceLevel,
+		&InOutSettings.AntiAliasingLevel,
+		&InOutSettings.ReflectionLevel,
+		&InOutSettings.GlobalIlluminationLevel,
+		&InOutSettings.FoliageLevel
+	};
+	for (int32* Level : ScalabilityLevels)
+	{
+		*Level = FMath::Clamp(*Level, -1, 3);
+	}
 }
 
 void UBVSettingsSubsystem::SetSettings(const FBVGameSettings& NewSettings)
@@ -82,8 +102,19 @@ void UBVSettingsSubsystem::ApplySettingsToGameUserSettings()
 		FMath::RoundToInt(Settings.Resolution.X),
 		FMath::RoundToInt(Settings.Resolution.Y));
 
+	Settings.bFullScreen = (Settings.WindowMode == 2);
+
 	UserSettings->SetScreenResolution(IntResolution);
-	UserSettings->SetFullscreenMode(Settings.bFullScreen ? EWindowMode::Fullscreen : EWindowMode::Windowed);
+	EWindowMode RequestedMode = EWindowMode::Windowed;
+	if (Settings.WindowMode == 1)
+	{
+		RequestedMode = EWindowMode::WindowedFullscreen;
+	}
+	else if (Settings.WindowMode == 2)
+	{
+		RequestedMode = EWindowMode::Fullscreen;
+	}
+	UserSettings->SetFullscreenMode(RequestedMode);
 	UserSettings->SetVSyncEnabled(Settings.bVSync);
 	UserSettings->SetResolutionScaleValueEx(Settings.ResolutionScale);
 	UserSettings->SetFrameRateLimit(Settings.FrameRateLimit);
@@ -94,6 +125,18 @@ void UBVSettingsSubsystem::ApplySettingsToGameUserSettings()
 	}
 
 	UserSettings->ApplySettings(false);
+	ApplyScalabilityLevels();
+
+	// Real master volume: au.MasterVolume scales the final audio output.
+	if (IConsoleVariable* MasterVolumeVar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.MasterVolume")))
+	{
+		MasterVolumeVar->Set(FMath::Clamp(Settings.MasterVolume, 0.0f, 1.0f));
+	}
+	else
+	{
+		UE_LOG(LogBlackVeil, Warning, TEXT("BLACK VEIL: au.MasterVolume cvar unavailable; master volume kept in settings only this session."));
+	}
+
 	UserSettings->SaveSettings();
 
 	// Persist into the dedicated settings slot (never into a campaign slot).
@@ -106,13 +149,52 @@ void UBVSettingsSubsystem::ApplySettingsToGameUserSettings()
 	}
 }
 
-void UBVSettingsSubsystem::ApplyResolutionWithConfirmation(FVector2D NewResolution, bool bFullScreen)
+void UBVSettingsSubsystem::ApplyScalabilityLevels() const
+{
+	struct FScalabilityLevelRef
+	{
+		const TCHAR* CVarName;
+		int32 Level;
+	};
+
+	const FScalabilityLevelRef Levels[] =
+	{
+		{ TEXT("sg.TextureQuality"), Settings.TextureLevel },
+		{ TEXT("sg.ShadowQuality"), Settings.ShadowLevel },
+		{ TEXT("sg.EffectsQuality"), Settings.EffectsLevel },
+		{ TEXT("sg.PostProcessQuality"), Settings.PostProcessLevel },
+		{ TEXT("sg.ViewDistanceQuality"), Settings.ViewDistanceLevel },
+		{ TEXT("sg.AntiAliasingQuality"), Settings.AntiAliasingLevel },
+		{ TEXT("sg.ReflectionQuality"), Settings.ReflectionLevel },
+		{ TEXT("sg.GlobalIlluminationQuality"), Settings.GlobalIlluminationLevel },
+		{ TEXT("sg.FoliageQuality"), Settings.FoliageLevel }
+	};
+
+	for (const FScalabilityLevelRef& Entry : Levels)
+	{
+		if (Entry.Level < 0)
+		{
+			continue; // -1 = follow the quality preset.
+		}
+		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Entry.CVarName))
+		{
+			Var->Set(Entry.Level);
+		}
+		else
+		{
+			UE_LOG(LogBlackVeil, Warning, TEXT("BLACK VEIL: scalability cvar %s unavailable; level kept in settings only."), Entry.CVarName);
+		}
+	}
+}
+
+void UBVSettingsSubsystem::ApplyResolutionWithConfirmation(FVector2D NewResolution, int32 NewWindowMode)
 {
 	PreConfirmationSettings = Settings;
 	bHasPendingResolution = true;
 
 	Settings.Resolution = NewResolution;
-	Settings.bFullScreen = bFullScreen;
+	Settings.WindowMode = NewWindowMode;
+	Settings.bFullScreen = (NewWindowMode == 2);
 	ClampSettings(Settings);
 	ApplySettingsToGameUserSettings();
 

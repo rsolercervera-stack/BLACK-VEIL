@@ -107,6 +107,7 @@ void ABVPlayerCharacter::ApplySettings()
 	PlayerCameraComponent->bEnableHeadBob = Settings.bEnableHeadBob;
 	PlayerCameraComponent->bEnableCameraShake = Settings.bEnableCameraShake && !Settings.bReduceShake;
 	PlayerCameraComponent->bEnableLean = !Settings.bReduceShake;
+	PlayerCameraComponent->BaseFieldOfView = Settings.FieldOfView;
 	if (!Settings.bEnableHeadBob)
 	{
 		PlayerCameraComponent->SetEffectsEnabled(false, PlayerCameraComponent->bEnableCameraShake);

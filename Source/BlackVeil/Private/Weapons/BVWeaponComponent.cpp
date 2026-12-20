@@ -1,5 +1,7 @@
 #include "Weapons/BVWeaponComponent.h"
 #include "Core/BVLog.h"
+#include "Core/BVGameInstance.h"
+#include "Settings/BVSettingsSubsystem.h"
 #include "Weapons/BVWeaponBase.h"
 #include "Inventory/BVInventoryComponent.h"
 #include "Damage/BVLocalizedDamageComponent.h"
@@ -16,6 +18,28 @@
 #include "Effects/BVImpactFlashActor.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
+
+namespace
+{
+	// Real SFX volume: the settings "Efectos" slider multiplies every weapon
+	// sound played through UGameplayStatics::PlaySoundAtLocation. The master
+	// volume additionally scales the final output via au.MasterVolume.
+	float GetBVEffectsVolume(const UObject* WorldContext)
+	{
+		if (!WorldContext)
+		{
+			return 1.0f;
+		}
+		const UWorld* World = WorldContext->GetWorld();
+		if (!World)
+		{
+			return 1.0f;
+		}
+		UBVGameInstance* GameInstance = Cast<UBVGameInstance>(World->GetGameInstance());
+		UBVSettingsSubsystem* Subsystem = GameInstance ? GameInstance->GetBVSettingsSubsystem() : nullptr;
+		return Subsystem ? FMath::Clamp(Subsystem->GetSettings().EffectsVolume, 0.0f, 1.0f) : 1.0f;
+	}
+}
 
 bool UBVWeaponComponent::HasCurrentWeapon() const
 {
@@ -533,7 +557,7 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 		if (USoundBase* DrySound = ResolveSound(Definition->DryFireSound, TEXT("/Game/BlackVeil/Audio/S_BV_DryFire.S_BV_DryFire")))
 		{
 			const FVector SoundLocation = ::IsValid(CurrentWeaponActor.Get()) ? CurrentWeaponActor->GetMuzzleWorldLocation() : Origin;
-			UGameplayStatics::PlaySoundAtLocation(this, DrySound, SoundLocation);
+			UGameplayStatics::PlaySoundAtLocation(this, DrySound, SoundLocation, FRotator::ZeroRotator, GetBVEffectsVolume(this));
 		}
 		if (bFireDiagnosticsEnabled)
 		{
@@ -564,7 +588,7 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 			: TEXT("/Game/BlackVeil/Audio/S_BV_RifleFire.S_BV_RifleFire");
 		if (USoundBase* FireSound = ResolveSound(Definition->FireSound, FireFallback))
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, FireSound, MuzzleLocation, FRotator::ZeroRotator, 1.0f, FMath::RandRange(0.95f, 1.05f));
+			UGameplayStatics::PlaySoundAtLocation(this, FireSound, MuzzleLocation, FRotator::ZeroRotator, GetBVEffectsVolume(this), FMath::RandRange(0.95f, 1.05f));
 		}
 		else if (bFireDiagnosticsEnabled)
 		{
@@ -688,7 +712,7 @@ bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& 
 		SpawnImpactFlash(Hit, Surface);
 		if (USoundBase* ImpactSound = ResolveSound(CurrentDefinition->ImpactSound, TEXT("/Game/BlackVeil/Audio/S_BV_ImpactGeneral.S_BV_ImpactGeneral")))
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, ImpactSound, Hit.ImpactPoint);
+			UGameplayStatics::PlaySoundAtLocation(this, ImpactSound, Hit.ImpactPoint, FRotator::ZeroRotator, GetBVEffectsVolume(this));
 		}
 		if (bFireDiagnosticsEnabled)
 		{
@@ -739,7 +763,7 @@ bool UBVWeaponComponent::StartReload()
 	if (USoundBase* ReloadSound = ResolveSound(Definition->ReloadSound, TEXT("/Game/BlackVeil/Audio/S_BV_WeaponReload.S_BV_WeaponReload")))
 	{
 		const FVector SoundLocation = ::IsValid(CurrentWeaponActor.Get()) ? CurrentWeaponActor->GetMuzzleWorldLocation() : GetOwner()->GetActorLocation();
-		UGameplayStatics::PlaySoundAtLocation(this, ReloadSound, SoundLocation);
+		UGameplayStatics::PlaySoundAtLocation(this, ReloadSound, SoundLocation, FRotator::ZeroRotator, GetBVEffectsVolume(this));
 	}
 
 	const float Duration = (Instance->MagazineAmmo <= 0) ? Definition->EmptyReloadDurationSeconds : Definition->ReloadDurationSeconds;

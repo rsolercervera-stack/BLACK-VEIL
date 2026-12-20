@@ -23,6 +23,11 @@ struct BLACKVEIL_API FBVGameSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
 	bool bFullScreen = true;
 
+	// 0 = Ventana, 1 = Sin bordes (WindowedFullscreen), 2 = Pantalla completa.
+	// bFullScreen stays synced (WindowMode == 2) for legacy consumers.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
+	int32 WindowMode = 2;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
 	bool bVSync = false;
 
@@ -31,6 +36,37 @@ struct BLACKVEIL_API FBVGameSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
 	float FrameRateLimit = 0.0f; // 0 = unlimited
+
+	// Individual scalability levels: -1 = follow QualityPreset, 0..3 = forced
+	// (0 Baja, 1 Media, 2 Alta, 3 Epica). Applied through the engine sg.*
+	// Quality console variables by UBVSettingsSubsystem and persisted in the
+	// dedicated settings slot, so they survive restarts.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
+	int32 TextureLevel = -1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
+	int32 ShadowLevel = -1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
+	int32 EffectsLevel = -1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
+	int32 PostProcessLevel = -1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
+	int32 ViewDistanceLevel = -1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
+	int32 AntiAliasingLevel = -1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
+	int32 ReflectionLevel = -1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
+	int32 GlobalIlluminationLevel = -1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
+	int32 FoliageLevel = -1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Graphics")
 	bool bMotionBlur = true;
@@ -77,6 +113,10 @@ struct BLACKVEIL_API FBVGameSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Gameplay")
 	bool bToggleLean = false;
 
+	// Horizontal field of view in degrees (drives UBVCameraComponent::BaseFieldOfView).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Gameplay")
+	float FieldOfView = 90.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Audio")
 	float MasterVolume = 1.0f;
 
@@ -97,6 +137,9 @@ struct BLACKVEIL_API FBVGameSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Accessibility")
 	float UiScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Accessibility")
+	bool bShowFpsCounter = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Settings|Accessibility")
 	bool bReduceFlashes = false;

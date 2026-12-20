@@ -183,6 +183,11 @@ void UBVHUDWidget::BuildFallbackLayoutIfNeeded()
 	CreatedBodyStateText = MakeHudText(WidgetTree, Canvas, TEXT("BVBodyStateText"), 16);
 	ConfigureCanvasSlot(CreatedBodyStateText, FAnchors(0.0f, 1.0f, 0.0f, 1.0f), FVector2D(0.0f, 1.0f), FVector2D(28.0f, -30.0f), FVector2D(420.0f, 26.0f));
 
+	CreatedFpsText = MakeHudText(WidgetTree, Canvas, TEXT("BVFpsText"), 14, HudGreen);
+	CreatedFpsText->SetJustification(ETextJustify::Right);
+	CreatedFpsText->SetVisibility(ESlateVisibility::Collapsed);
+	ConfigureCanvasSlot(CreatedFpsText, FAnchors(1.0f, 0.0f, 1.0f, 0.0f), FVector2D(1.0f, 0.0f), FVector2D(-28.0f, 24.0f), FVector2D(200.0f, 22.0f));
+
 	CreatedInteractionProgressBar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), FName(TEXT("BVInteractionProgress")));
 	Canvas->AddChildToCanvas(CreatedInteractionProgressBar);
 	CreatedInteractionProgressBar->SetVisibility(ESlateVisibility::Collapsed);
@@ -534,6 +539,46 @@ void UBVHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 					Bar->SetVisibility(ESlateVisibility::Collapsed);
 				}
 			}
+		}
+	}
+
+	// Optional FPS counter (settings: "Mostrar contador FPS"). Real measured
+	// frame rate, smoothed, refreshed at 4 Hz. Hidden in Clean HUD mode.
+	if (CreatedFpsText)
+	{
+		bool bShowFps = false;
+		if (UWorld* World = GetWorld())
+		{
+			if (UBVGameInstance* GameInstance = Cast<UBVGameInstance>(World->GetGameInstance()))
+			{
+				if (UBVSettingsSubsystem* SettingsSubsystem = GameInstance->GetBVSettingsSubsystem())
+				{
+					bShowFps = SettingsSubsystem->GetSettings().bShowFpsCounter && (LastAppliedHudMode != EBVHudMode::Clean);
+				}
+			}
+		}
+
+		if (bShowFps)
+		{
+			if (InDeltaTime > 0.0f)
+			{
+				const float InstantFps = 1.0f / InDeltaTime;
+				SmoothedFps = (SmoothedFps <= 0.0f) ? InstantFps : FMath::Lerp(SmoothedFps, InstantFps, 0.08f);
+			}
+			FpsTextTimerSeconds -= InDeltaTime;
+			if (FpsTextTimerSeconds <= 0.0f)
+			{
+				FpsTextTimerSeconds = 0.25f;
+				CreatedFpsText->SetText(FText::FromString(FString::Printf(TEXT("FPS %d"), FMath::RoundToInt(SmoothedFps))));
+			}
+			if (CreatedFpsText->GetVisibility() != ESlateVisibility::Visible)
+			{
+				CreatedFpsText->SetVisibility(ESlateVisibility::Visible);
+			}
+		}
+		else if (CreatedFpsText->GetVisibility() != ESlateVisibility::Collapsed)
+		{
+			CreatedFpsText->SetVisibility(ESlateVisibility::Collapsed);
 		}
 	}
 

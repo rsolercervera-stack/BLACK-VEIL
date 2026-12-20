@@ -100,6 +100,9 @@ protected:
 	TObjectPtr<UTextBlock> CreatedBodyStateText;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> CreatedFpsText;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UProgressBar> CreatedInteractionProgressBar;
 
 	UPROPERTY(Transient)
@@ -123,6 +126,8 @@ private:
 	float HitmarkerRemainingSeconds = 0.0f;
 	EBVHudMode LastAppliedHudMode = EBVHudMode::Full;
 	bool bHudModeInitialized = false;
+	float SmoothedFps = 0.0f;
+	float FpsTextTimerSeconds = 0.0f;
 	TWeakObjectPtr<UBVWeaponComponent> BoundWeaponComponent;
 	EBVWeaponState LastShownWeaponState = EBVWeaponState::Unequipped;
 

@@ -33,7 +33,7 @@ public:
 	void ApplySettingsToGameUserSettings();
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Settings")
-	void ApplyResolutionWithConfirmation(FVector2D NewResolution, bool bFullScreen);
+	void ApplyResolutionWithConfirmation(FVector2D NewResolution, int32 NewWindowMode);
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Settings")
 	void ConfirmPendingResolution();
@@ -62,4 +62,5 @@ private:
 
 	void HandleResolutionRevertTimeout();
 	void ClampSettings(FBVGameSettings& InOutSettings) const;
+	void ApplyScalabilityLevels() const;
 };
