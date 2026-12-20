@@ -61,3 +61,15 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
   diagnostico aislado por RunId/fase sin falsos positivos de arranque, backups
   reutilizados solo si SHA256+cobertura verifican, y autorregresion real en
   `Tools/Automation/TestProcessRunner.ps1` (20 tests).
+
+### [ALTO] Error de sintaxis PS 5.1: interpolacion "$What:" en strings (HOTFIX 013B)
+
+- **Estado:** RESUELTO EN CODIGO (hotfix 013B). Detectado por el parser real de
+  Windows PowerShell 5.1 en el PC del propietario (`SetupVerticalSlice.ps1`
+  lineas 344 y 349): en un string expandible, `$What:` se interpreta como
+  variable con scope y el parser exige un nombre valido tras `:`. Corregido a
+  `${What}:`. Auditoria completa del resto de scripts sin mas casos (sin
+  operadores PS7, sin `ArgumentList`, unico fichero no-ASCII con BOM UTF-8).
+  Prevencion: `Tools/Validation/ValidatePowerShell.ps1` como puerta previa a
+  importar modulos y job `powershell-syntax` (windows-latest, shell:
+  powershell) en GitHub Actions.

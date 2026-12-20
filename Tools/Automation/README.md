@@ -94,6 +94,7 @@ en verde; en caso contrario abre `L_PhysicsLab` avisando del fallback.
 | `DiscoverCharacterAssets.ps1` | Descubre maniquíes montados vs plantillas sin montar. |
 | `DiagnoseBlackVeil.ps1` | Diagnóstico integral en un comando (aislado por RunId/fase). |
 | `TestProcessRunner.ps1` | Autorregresión del ejecutor de procesos (20 tests reales). |
+| `ValidatePowerShell.ps1` (Tools/Validation) | Sintaxis PS 5.1 con el parser real, sin importar el módulo. |
 
 ## Switches principales (SetupVerticalSlice.ps1 / RunBlackVeil.ps1)
 
@@ -122,6 +123,14 @@ disponible — jamás se inventa un `-1` ni se convierte lo desconocido en 0.
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\RunBlackVeil.ps1 -SelfTest
 # o directamente: .\Tools\Automation\TestProcessRunner.ps1 [-Fast]
 ```
+
+Antes de importar nada, `RunBlackVeil.ps1` y `SetupVerticalSlice.ps1`
+validan la sintaxis 5.1 de todos los scripts con
+`Tools\Validation\ValidatePowerShell.ps1` (parser real
+`ParseFile`, independiente del módulo) y abortan con código 2 si hay
+errores. El job `powershell-syntax` de GitHub Actions repite esa
+comprobación (más el fast self-test) en Windows antes de que descargues
+una actualización rota.
 
 RunBlackVeil ejecuta automáticamente la versión rápida cuando cambia la
 huella SHA256 del módulo del ejecutor (caché en

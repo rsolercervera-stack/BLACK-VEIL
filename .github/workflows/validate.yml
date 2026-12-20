@@ -1,8 +1,9 @@
 name: BLACK VEIL static validation
 
 # IMPORTANT: this workflow does NOT compile Unreal Engine.
-# It only validates project structure and text artifacts on a free Linux
-# runner. The real UE build happens on the owner's Windows PC
+# Jobs only validate project structure/text artifacts (Linux) and
+# PowerShell 5.1 syntax + process-runner tests (Windows, no UE).
+# The real UE build happens on the owner's Windows PC
 # (Tools/Build/BuildEditor.ps1). See Documentation/ENVIRONMENT_REPORT.md.
 
 on:
@@ -30,3 +31,38 @@ jobs:
             exit 1
           fi
           echo "No merge conflict markers"
+
+  # HOTFIX 013B: real Windows PowerShell 5.1 parser check. `shell: powershell`
+  # on windows-latest is Windows PowerShell 5.1 (NOT PowerShell 7 / pwsh).
+  # Catches syntax errors (e.g. "$What:" interpolation) before the owner
+  # downloads an update. No Unreal, no VS, no LFS, no secrets.
+  powershell-syntax:
+    name: PowerShell 5.1 syntax + process-runner fast tests
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Confirm Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          Write-Host "PSVersion=$($PSVersionTable.PSVersion)"
+          if ($PSVersionTable.PSVersion.Major -ne 5) {
+            throw "Expected Windows PowerShell 5.1 (shell: powershell), got $($PSVersionTable.PSVersion)"
+          }
+
+      - name: Validate PowerShell syntax with the real 5.1 parser
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Validation\ValidatePowerShell.ps1
+
+      - name: Set up Python (process-runner tests only)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fast process-runner self-test (no Unreal, no binary assets)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\TestProcessRunner.ps1 -Fast
