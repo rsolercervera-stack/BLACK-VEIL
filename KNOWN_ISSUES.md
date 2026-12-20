@@ -156,3 +156,14 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
   checks de regresion nuevos (79 -> 83). Persiste el riesgo abierto de arriba:
   pueden aparecer errores de compilacion/enlace adicionales (primer enlace,
   cook) que solo la siguiente build del propietario puede confirmar.
+
+- **HOTFIX 018 (crash de runtime corregido en codigo, pendiente de confirmacion
+  recompilando):** `FObjectFinder` usado en runtime por los builders de
+  presentacion procedural del arma (`FindBasicMesh`) provocaba el assert
+  `FObjectFinders can't be used outside of constructors ... Cylinder` al
+  equipar en `-game`. Las mallas basicas se resuelven ahora en el constructor
+  y se cachean (`ResolveBasicMesh` + fallback `LoadObject`); todos los Finder
+  del modulo viven en constructores (sin statics locales) y el validador
+  estatico lo vigila (85 checks). Los materiales MI ausentes ya no fallan en
+  silencio: Warning con ruta y fallback al material por defecto. Persiste el
+  riesgo general de la primera compilacion/enlace/cook completos en el PC.

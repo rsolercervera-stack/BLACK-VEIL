@@ -357,6 +357,59 @@ def check_cpp_ue544_api():
     check(not bad_windowmode, "EWindowMode solo como EWindowMode::Type/enumeradores: %s" % bad_windowmode)
 
 
+def _function_ranges(code):
+    """Approximate Class::Func(...) { ... } definition ranges via brace
+    matching (comments already stripped). Used only to tell constructors
+    (Class::Class) from ordinary functions."""
+    ranges = []
+    pattern = re.compile(r'(\w+)::(\w+)\s*\((?:[^()]|\([^()]*\))*\)[^{;]*\{')
+    for m in pattern.finditer(code):
+        depth = 0
+        i = m.end() - 1
+        while i < len(code):
+            ch = code[i]
+            if ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        ranges.append((m.start(), i, m.group(1), m.group(2)))
+    return ranges
+
+
+def check_no_runtime_objectfinders():
+    """HOTFIX 018 regression guard: ConstructorHelpers::FObjectFinder /
+    FClassFinder assert outside constructors (crash while equipping a
+    weapon: runtime presentation builders called FObjectFinder). They are
+    only allowed inside a real C++ constructor body, and never as
+    function-local statics. Runtime asset access must use LoadObject."""
+    print("[sin FObjectFinder fuera de constructores (HOTFIX 018)]")
+    cpp_files = [f for f in (list(ROOT.rglob("*.cpp")) + list(ROOT.rglob("*.h")))
+                 if ".git" not in f.parts and "Intermediate" not in f.parts and "Binaries" not in f.parts]
+    bad_static = []
+    bad_context = []
+    allowed = 0
+    finder_re = re.compile(r'ConstructorHelpers::F(?:Object|Class)Finder\b')
+    for path in cpp_files:
+        rel = str(path.relative_to(ROOT))
+        code = _strip_cpp_comments(read_text(path))
+        if re.search(r'\bstatic\s+ConstructorHelpers::F\w+Finder', code):
+            bad_static.append(rel)
+        ranges = _function_ranges(code)
+        for m in finder_re.finditer(code):
+            inside_ctor = any(start <= m.start() <= end and cls == fn
+                              for start, end, cls, fn in ranges)
+            if inside_ctor:
+                allowed += 1
+            else:
+                line = code.count('\n', 0, m.start()) + 1
+                bad_context.append("%s:%d" % (rel, line))
+    check(not bad_static, "Sin FObjectFinder/FClassFinder static locales: %s" % bad_static)
+    check(not bad_context, "FObjectFinder/FClassFinder solo dentro de constructores (fuera: %s)" % bad_context)
+
+
 def check_build_files():
     print("[Build.cs / Target.cs]")
     build = read_text(ROOT / "Source/BlackVeil/BlackVeil.Build.cs") if (ROOT / "Source/BlackVeil/BlackVeil.Build.cs").exists() else ""
@@ -423,6 +476,7 @@ def main():
     check_cpp_headers()
     check_no_placeholders()
     check_cpp_ue544_api()
+    check_no_runtime_objectfinders()
     check_build_files()
     check_config()
     check_python_scripts()

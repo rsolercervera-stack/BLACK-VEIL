@@ -2,6 +2,21 @@
 
 Formato: cambios reales por versión (sin fechas de finalización falsas). Las entradas describen código presente en el repositorio; la compilación UE se anota aparte cuando exista.
 
+## [Sin publicar] — HOTFIX 018 (2026-12-21): crash en runtime por FObjectFinder fuera de constructores
+
+El propietario ejecuto el editor en modo `-game` con una DLL anterior a los menus nuevos y el juego crasheo al equipar: assert `FObjectFinders can't be used outside of constructors to find /Engine/BasicShapes/Cylinder.Cylinder` (`UObjectGlobals.cpp:4576`), justo despues de cargar los DA de armas. Sin HOTFIX 017 en la rama (HEAD era HOTFIX 016); nada de 017 se revierte porque no hay commits suyos aqui.
+
+### Causa raiz (reconstruida desde el codigo)
+
+`ABVWeaponBase::BuildProceduralPresentation()` y las siluetas corren en **runtime** (al equipar via `SetWeaponDefinition`/`BeginPlay`) y llamaban al helper `FindBasicMesh()`, que construia un `ConstructorHelpers::FObjectFinder`. FObjectFinder solo es legal dentro de un constructor; la primera busqueda en runtime era Cylinder tras los logs `using real DA assets`. La llamada del constructor (Cone) era legal y por eso el crash apuntaba a Cylinder. Ademas habia `static FObjectFinder` locales en constructores de `BVDevActors` (x3, uno duplicaba el include), `BVInteractableActor` y `BVImpactFlashActor`: legales pero fragiles (inicializacion statica en el primer uso).
+
+### Corregido
+
+- `BVWeaponBase`: el constructor resuelve Cube/Cylinder/Sphere/Cone con FObjectFinder **una sola vez** y los cachea en `UPROPERTY(Transient)` (CachedCubeMesh/CachedCylinderMesh/CachedSphereMesh/CachedConeMesh); esto ademas registra las mallas como dependencias de cook. Los builders en runtime usan `ResolveBasicMesh(cached, path)`: cache primero, `LoadObject` como fallback legal en runtime. Helper `FindBasicMesh` eliminado. Warning en log si alguna malla basica no existe.
+- `BVDevActors`, `BVInteractableActor`, `BVImpactFlashActor`: FObjectFinder como locales de constructor (sin `static`); include duplicado de `ConstructorHelpers.h` eliminado en `BVDevActors.cpp`.
+- Materiales: `ApplyPresentationMaterials()` y la placa del training target ya eran null-checkeados con fallback al material por defecto (nunca crashean); ahora registran un Warning claro con la ruta cuando falta una instancia MI (regenerar con `Tools/Editor/bv_generate_materials.py`; el fallo de materiales master de la DLL del 12/20 era anterior al fix del generador `85023b4`).
+- **Validador estatico**: nuevo grupo `[sin FObjectFinder fuera de constructores (HOTFIX 018)]` — prohibe FObjectFinder/FClassFinder static locales y exige que todo Finder viva dentro del cuerpo de un constructor real (con controles: constructor OK, runtime detectado, static detectado, comentario ignorado). Total 83 -> 85 comprobaciones. Sigue sin ser una compilacion: la prueba es recompilar el DLL de editor y repetir el comando `-game`.
+
 ## [Sin publicar] — HOTFIX 016 (2026-12-21): compatibilidad C++ con UE 5.4.4 (primera build standalone)
 
 El propietario instalo el HOTFIX 015 y la primera compilacion real `BlackVeil Win64 Development` avanzo hasta compilar C++ (18 acciones UBT). MSVC fallo con cinco grupos de errores, todos de compatibilidad de API/cabeceras con UE 5.4.4 escritos en la Session 004. HOTFIX 013/013B/014/015 intactos.
