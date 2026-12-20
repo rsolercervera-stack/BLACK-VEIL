@@ -4,7 +4,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/StaticMesh.h"
-#include "UObject/ConstructorHelpers.h"
 #include "Engine/World.h"
 
 ABVResettableProp::ABVResettableProp()
@@ -16,7 +15,10 @@ ABVResettableProp::ABVResettableProp()
 	PropMeshComponent->SetSimulatePhysics(true);
 	RootComponent = PropMeshComponent;
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	// HOTFIX 018: plain locals in a constructor (no function-local statics):
+	// FObjectFinder is legal here, and non-static avoids any first-use
+	// initialisation-timing surprises when the class is first constructed.
+	ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	if (CubeFinder.Succeeded())
 	{
 		PropMeshComponent->SetStaticMesh(CubeFinder.Object);
@@ -96,8 +98,8 @@ ABVTrainingTarget::ABVTrainingTarget()
 	USceneComponent* TargetRoot = CreateDefaultSubobject<USceneComponent>(TEXT("TargetRoot"));
 	RootComponent = TargetRoot;
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 
 	UStaticMeshComponent* Base = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BVTargetBase"));
 	Base->SetupAttachment(TargetRoot);
@@ -148,6 +150,11 @@ void ABVTrainingTarget::BeginPlay()
 		{
 			PlateMeshComponent->SetMaterial(0, TargetMaterial);
 		}
+	}
+	else
+	{
+		UE_LOG(LogBVPhysics, Warning,
+			TEXT("BLACK VEIL: training-target material MI_BV_TrainingTarget not found; plate keeps the default material. Regenerate materials with Tools/Editor/bv_generate_materials.py."));
 	}
 
 	if (UWorld* World = GetWorld())

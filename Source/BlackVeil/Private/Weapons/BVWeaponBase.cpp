@@ -1,4 +1,5 @@
 #include "Weapons/BVWeaponBase.h"
+#include "Core/BVLog.h"
 #include "Weapons/BVWeaponDefinition.h"
 #include "Core/BVTypes.h"
 #include "Components/StaticMeshComponent.h"
@@ -9,15 +10,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/ConstructorHelpers.h"
-
-namespace
-{
-	UStaticMesh* FindBasicMesh(const TCHAR* Path)
-	{
-		ConstructorHelpers::FObjectFinder<UStaticMesh> Finder(Path);
-		return Finder.Succeeded() ? Finder.Object : nullptr;
-	}
-}
+#include "UObject/UObjectGlobals.h" // LoadObject (runtime-safe fallback)
 
 ABVWeaponBase::ABVWeaponBase()
 {
@@ -46,9 +39,31 @@ ABVWeaponBase::ABVWeaponBase()
 	MuzzleFlashComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MuzzleFlashComponent->SetCastShadow(false);
 	MuzzleFlashComponent->SetVisibility(false);
-	if (UStaticMesh* Cone = FindBasicMesh(TEXT("/Engine/BasicShapes/Cone.Cone")))
+	// HOTFIX 018: resolve the basic-shape meshes HERE, in the constructor.
+	// FObjectFinder asserts when used outside a constructor, and the
+	// procedural presentation builders run at runtime (equip) - calling
+	// them there crashed the game while finding Cylinder. Caching in the
+	// constructor also registers the meshes as cook dependencies.
 	{
-		MuzzleFlashComponent->SetStaticMesh(Cone);
+		ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+		ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		ConstructorHelpers::FObjectFinder<UStaticMesh> ConeFinder(TEXT("/Engine/BasicShapes/Cone.Cone"));
+		CachedCubeMesh = CubeFinder.Succeeded() ? CubeFinder.Object : nullptr;
+		CachedCylinderMesh = CylinderFinder.Succeeded() ? CylinderFinder.Object : nullptr;
+		CachedSphereMesh = SphereFinder.Succeeded() ? SphereFinder.Object : nullptr;
+		CachedConeMesh = ConeFinder.Succeeded() ? ConeFinder.Object : nullptr;
+		if (!CachedCubeMesh || !CachedCylinderMesh || !CachedSphereMesh || !CachedConeMesh)
+		{
+			UE_LOG(LogBVWeapons, Warning,
+				TEXT("BLACK VEIL: basic-shape mesh unavailable (cube=%s cylinder=%s sphere=%s cone=%s); procedural weapon presentation degraded."),
+				CachedCubeMesh ? TEXT("OK") : TEXT("NO"), CachedCylinderMesh ? TEXT("OK") : TEXT("NO"),
+				CachedSphereMesh ? TEXT("OK") : TEXT("NO"), CachedConeMesh ? TEXT("OK") : TEXT("NO"));
+		}
+	}
+	if (CachedConeMesh)
+	{
+		MuzzleFlashComponent->SetStaticMesh(CachedConeMesh);
 		MuzzleFlashComponent->SetRelativeScale3D(FVector(0.22f, 0.22f, 0.55f));
 	}
 
@@ -77,6 +92,18 @@ void ABVWeaponBase::BeginPlay()
 	}
 	ConfigurePresentationVisibility();
 	ApplyPresentationMaterials();
+}
+
+UStaticMesh* ABVWeaponBase::ResolveBasicMesh(UStaticMesh* CachedMesh, const TCHAR* Path)
+{
+	// HOTFIX 018: runtime-safe basic-mesh access. FObjectFinder must never
+	// be called from here (asserts outside constructors); use the
+	// constructor cache, with LoadObject as a legal runtime fallback.
+	if (CachedMesh)
+	{
+		return CachedMesh;
+	}
+	return LoadObject<UStaticMesh>(nullptr, Path);
 }
 
 UStaticMeshComponent* ABVWeaponBase::MakePart(FName Name, UStaticMesh* Mesh, const FVector& Location,
@@ -113,8 +140,8 @@ void ABVWeaponBase::BuildProceduralPresentation(EBVWeaponCategory Category, FNam
 {
 	// BasicShapes are 100 cm unit meshes (Cube/Cylinder/Sphere/Cone), so
 	// scales below are centimetres / 100 along each axis (in the builders).
-	UStaticMesh* Cylinder = FindBasicMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	UStaticMesh* Sphere = FindBasicMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* Cylinder = ResolveBasicMesh(CachedCylinderMesh, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Sphere = ResolveBasicMesh(CachedSphereMesh, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 
 	if (Category == EBVWeaponCategory::Pistol)
 	{
@@ -153,8 +180,8 @@ void ABVWeaponBase::BuildProceduralPresentation(EBVWeaponCategory Category, FNam
 
 void ABVWeaponBase::BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bIsPrecision)
 {
-	UStaticMesh* Cube = FindBasicMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	UStaticMesh* Cylinder = FindBasicMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Cube = ResolveBasicMesh(CachedCubeMesh, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = ResolveBasicMesh(CachedCylinderMesh, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	const FRotator AxisX(90.0f, 0.0f, 0.0f);
 
 	const float ReceiverLen = bCompact ? 36.0f : (bIsShotgun ? 40.0f : 46.0f);
@@ -226,8 +253,8 @@ void ABVWeaponBase::BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bI
 
 void ABVWeaponBase::BuildPistolSilhouette()
 {
-	UStaticMesh* Cube = FindBasicMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	UStaticMesh* Cylinder = FindBasicMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Cube = ResolveBasicMesh(CachedCubeMesh, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = ResolveBasicMesh(CachedCylinderMesh, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	const FRotator AxisX(90.0f, 0.0f, 0.0f);
 
 	MakePart(TEXT("Part_Slide"), Cube, FVector(2.0f, 0.0f, 2.0f), FRotator::ZeroRotator,
@@ -328,29 +355,33 @@ void ABVWeaponBase::ConfigurePresentationVisibility()
 void ABVWeaponBase::ApplyPresentationMaterials()
 {
 	// Optional project materials created by Tools/Editor/bv_generate_materials.py.
-	// Null-checked: the procedural presentation must work without them.
-	if (UMaterialInterface* Polymer = LoadObject<UMaterialInterface>(nullptr,
-		TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_WeaponPolymer.MI_BV_WeaponPolymer")))
+	// Null-checked: the procedural presentation must work without them
+	// (default material fallback). HOTFIX 018: log a clear warning instead
+	// of failing silently, so "no material" is diagnosable from the log
+	// (regenerate with bv_generate_materials.py in the editor Python).
+	auto ApplyToParts = [this](const TCHAR* Path, const TArray<TObjectPtr<UStaticMeshComponent>>& Parts, const TCHAR* Label)
 	{
-		for (UStaticMeshComponent* Part : PolymerParts)
+		if (UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, Path))
 		{
-			if (Part)
+			for (UStaticMeshComponent* Part : Parts)
 			{
-				Part->SetMaterial(0, Polymer);
+				if (Part)
+				{
+					Part->SetMaterial(0, Material);
+				}
 			}
 		}
-	}
-	if (UMaterialInterface* Metal = LoadObject<UMaterialInterface>(nullptr,
-		TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_WeaponMetal.MI_BV_WeaponMetal")))
-	{
-		for (UStaticMeshComponent* Part : MetalParts)
+		else
 		{
-			if (Part)
-			{
-				Part->SetMaterial(0, Metal);
-			}
+			UE_LOG(LogBVWeapons, Warning,
+				TEXT("BLACK VEIL: presentation material %s not found (%s); parts keep the default material. Regenerate materials with Tools/Editor/bv_generate_materials.py."),
+				Label, Path);
 		}
-	}
+	};
+
+	ApplyToParts(TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_WeaponPolymer.MI_BV_WeaponPolymer"), PolymerParts, TEXT("MI_BV_WeaponPolymer"));
+	ApplyToParts(TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_WeaponMetal.MI_BV_WeaponMetal"), MetalParts, TEXT("MI_BV_WeaponMetal"));
+
 	if (UMaterialInterface* Flash = LoadObject<UMaterialInterface>(nullptr,
 		TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_MuzzleFlash.MI_BV_MuzzleFlash")))
 	{
@@ -358,6 +389,11 @@ void ABVWeaponBase::ApplyPresentationMaterials()
 		{
 			MuzzleFlashComponent->SetMaterial(0, Flash);
 		}
+	}
+	else
+	{
+		UE_LOG(LogBVWeapons, Warning,
+			TEXT("BLACK VEIL: presentation material MI_BV_MuzzleFlash not found; muzzle flash keeps the default material. Regenerate materials with Tools/Editor/bv_generate_materials.py."));
 	}
 }
 

@@ -17,7 +17,7 @@ ABVInteractableActor::ABVInteractableActor()
 	InteractableMeshComponent->SetupAttachment(Root);
 	InteractableMeshComponent->SetCollisionProfileName(TEXT("BlockAll"));
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube")); // HOTFIX 018: constructor-local, not static
 	if (CubeFinder.Succeeded())
 	{
 		InteractableMeshComponent->SetStaticMesh(CubeFinder.Object);

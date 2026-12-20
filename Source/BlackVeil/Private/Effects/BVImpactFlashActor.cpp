@@ -20,7 +20,7 @@ ABVImpactFlashActor::ABVImpactFlashActor()
 	FlashMeshComponent->SetCastShadow(false);
 	FlashMeshComponent->SetVisibility(false);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere")); // HOTFIX 018: constructor-local, not static
 	if (SphereFinder.Succeeded())
 	{
 		FlashMeshComponent->SetStaticMesh(SphereFinder.Object);

@@ -6,6 +6,7 @@
 #include "BVWeaponBase.generated.h"
 
 class UBVWeaponDefinition;
+class UStaticMesh;
 class UStaticMeshComponent;
 class USceneComponent;
 class USpotLightComponent;
@@ -84,10 +85,27 @@ private:
 	float MuzzleFlashRemainingSeconds = 0.0f;
 	float MuzzleFlashDurationSeconds = 0.055f;
 
+	// HOTFIX 018: engine basic-shape meshes resolved once in the
+	// constructor (the only place FObjectFinder is legal) and reused by
+	// the runtime presentation builders, which must never call
+	// FObjectFinder outside a constructor (assert crash at equip).
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CachedCubeMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CachedCylinderMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CachedSphereMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CachedConeMesh;
+
 	TArray<TObjectPtr<UStaticMeshComponent>> PolymerParts;
 	TArray<TObjectPtr<UStaticMeshComponent>> MetalParts;
 	TArray<TObjectPtr<UStaticMeshComponent>> AllPartComponents;
 
+	UStaticMesh* ResolveBasicMesh(UStaticMesh* CachedMesh, const TCHAR* Path);
 	UStaticMeshComponent* MakePart(FName Name, UStaticMesh* Mesh, const FVector& Location,
 		const FRotator& Rotation, const FVector& Scale, bool bMetal);
 	void BuildProceduralPresentation(EBVWeaponCategory Category, FName WeaponId);
