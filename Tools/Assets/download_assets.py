@@ -142,20 +142,21 @@ def main():
 
     report = []
     failures = 0
-    for entry_id, resolved_id, map_name, info, dest in plan:
+    total_plan = len(plan)
+    for index, (entry_id, resolved_id, map_name, info, dest) in enumerate(plan, 1):
         if dest.is_file() and info.get("md5"):
             md5, sha = md5_and_sha256(dest)
             if md5.lower() == str(info["md5"]).lower():
-                print("[SKIP] %s (md5 ok)" % dest.name)
+                print("[%d/%d][SKIP] %s (md5 ok)" % (index, total_plan, dest.name))
                 report.append({"entry": entry_id, "map": map_name, "file": str(dest), "sha256": sha, "size": dest.stat().st_size, "status": "cached"})
                 continue
         try:
             sha, size = download_one(info["url"], dest, info.get("md5"), info.get("size"), args.timeout)
-            print("[OK] %s (%.2f MB, sha256 %s...)" % (dest.name, size / 1e6, sha[:12]))
+            print("[%d/%d][OK] %s (%.2f MB, sha256 %s...)" % (index, total_plan, dest.name, size / 1e6, sha[:12]))
             report.append({"entry": entry_id, "map": map_name, "file": str(dest), "sha256": sha, "size": size, "status": "downloaded"})
         except Exception as exc:
             failures += 1
-            print("[FAIL] %s: %s" % (info["url"], exc))
+            print("[%d/%d][FAIL] %s: %s" % (index, total_plan, info["url"], exc))
             report.append({"entry": entry_id, "map": map_name, "file": str(dest), "status": "failed", "error": str(exc)})
 
     report_path = cache_dir / "download_report.json"

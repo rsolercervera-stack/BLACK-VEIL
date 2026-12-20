@@ -9,6 +9,9 @@ All graph connections are guarded: a failed optional connection logs a
 warning and leaves a usable flat material instead of aborting the run.
 Modes: UPSERT (default, recreates only BV-generated paths), VERIFY.
 """
+import datetime
+import hashlib
+import json
 import os
 import unreal
 
@@ -23,6 +26,7 @@ TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 MEL = unreal.MaterialEditingLibrary
 
 FAILURES = []
+INSTANCE_REPORT = []
 
 
 def log(message):
@@ -129,6 +133,71 @@ def import_all_textures():
     return textures
 
 
+PH_SETS = [
+    "ConcreteFloor", "ConcreteWall006", "Asphalt01", "Gravel", "BlueMetalPlate",
+    "PaintedMetalShutter", "OakWoodPlanks", "DarkWood", "PaintedPlasterWall",
+    "RubberTiles", "QuatrefoilFabric", "Marble01",
+]
+PROCEDURAL_TEXTURES = [
+    "T_BV_ConcreteFloor", "T_BV_ConcreteFloor_N", "T_BV_ConcreteWall",
+    "T_BV_ConcreteWall_N", "T_BV_MetalPlate", "T_BV_MetalPlate_N",
+    "T_BV_WoodPlanks", "T_BV_WoodPlanks_N", "T_BV_Gravel", "T_BV_Gravel_N",
+    "T_BV_Hazard", "T_BV_TargetFace",
+]
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 256), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def saved_report_path(name):
+    saved = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())
+    return os.path.join(saved, name)
+
+
+def load_existing_textures():
+    """Load already-imported PH/procedural textures without re-importing."""
+    textures = {}
+    candidates = list(PROCEDURAL_TEXTURES)
+    for set_name in PH_SETS:
+        for suffix in ("D", "N", "R"):
+            candidates.append("T_BV_PH_{}_{}".format(set_name, suffix))
+    for name in candidates:
+        path = TEX_DIR + "/" + name
+        if EAL.does_asset_exist(path):
+            tex = EAL.load_asset(path)
+            if tex is not None:
+                textures[name] = tex
+    # Catch any other T_BV_PH_* package present in the texture folder.
+    try:
+        for package_path in EAL.list_assets(TEX_DIR, recursive=True, include_folder=False):
+            short = str(package_path).rsplit("/", 1)[-1]
+            if short.startswith("T_BV_PH_") and short not in textures:
+                tex = EAL.load_asset(str(package_path))
+                if tex is not None:
+                    textures[short] = tex
+    except Exception as exc:
+        log("WARN texture registry scan: {}".format(exc))
+    log("TEXTURES_EXISTING={} ph={}".format(
+        len(textures), sum(1 for k in textures if k.startswith("T_BV_PH_"))))
+    return textures
+
+
+def get_or_import_textures():
+    textures = load_existing_textures()
+    ph_count = sum(1 for k in textures if k.startswith("T_BV_PH_"))
+    if ph_count >= 36 or textures:
+        return textures
+    log("WARN no imported textures found; falling back to legacy in-script import")
+    imported = import_all_textures()
+    textures.update(imported)
+    return textures
+
+
 def expr(material, cls, x, y):
     return MEL.create_material_expression(material, cls, x, y)
 
@@ -191,6 +260,7 @@ def build_master_surface():
     uv_scale = scalar_param(mat, "UVScale", 1.0, -950, 260)
     normal_strength = scalar_param(mat, "NormalStrength", 0.0, -700, 160)
     use_diffuse = scalar_param(mat, "UseDiffuseTexture", 0.0, -700, 240)
+    use_rough = scalar_param(mat, "UseRoughnessTexture", 0.0, -700, 330)
 
     texcoord = expr(mat, unreal.MaterialExpressionTextureCoordinate, -950, 340)
     uv_mult = expr(mat, unreal.MaterialExpressionMultiply, -790, 300)
@@ -199,8 +269,10 @@ def build_master_surface():
 
     diffuse_tex = texture_param(mat, "DiffuseMap", None, -480, -220)
     normal_tex = texture_param(mat, "NormalMap", None, -480, 160, normal=True)
+    rough_tex = texture_param(mat, "RoughnessMap", None, -480, 40)
     connect(uv_mult, "", diffuse_tex, "UVs", "uv->diffuse UVs")
     connect(uv_mult, "", normal_tex, "UVs", "uv->normal UVs")
+    connect(uv_mult, "", rough_tex, "UVs", "uv->roughness UVs")
 
     flat_normal = constant3(mat, (0.0, 0.0, 1.0), -480, 330)
     lerp_normal = expr(mat, unreal.MaterialExpressionLinearInterpolate, -270, 160)
@@ -208,15 +280,27 @@ def build_master_surface():
     connect(normal_tex, "RGB", lerp_normal, "B", "normal tex -> lerp B")
     connect(normal_strength, "", lerp_normal, "Alpha", "normal strength -> lerp Alpha")
 
+    # Tint the diffuse map by BaseColor so instances can darken CC0 maps
+    # (e.g. blue metal plate) instead of replacing the colour outright.
+    tinted = expr(mat, unreal.MaterialExpressionMultiply, -380, -220)
+    connect(base, "", tinted, "A", "base -> tint A")
+    connect(diffuse_tex, "RGB", tinted, "B", "diffuse -> tint B")
     lerp_diffuse = expr(mat, unreal.MaterialExpressionLinearInterpolate, -270, -220)
     connect(base, "", lerp_diffuse, "A", "base color -> diffuse lerp A")
-    connect(diffuse_tex, "RGB", lerp_diffuse, "B", "diffuse tex -> diffuse lerp B")
+    connect(tinted, "", lerp_diffuse, "B", "tinted diffuse -> diffuse lerp B")
     connect(use_diffuse, "", lerp_diffuse, "Alpha", "use diffuse -> lerp Alpha")
+
+    # Roughness: real map (R channel) when UseRoughnessTexture=1, otherwise
+    # the scalar Roughness parameter. Both paths stay valid with subsets.
+    lerp_rough = expr(mat, unreal.MaterialExpressionLinearInterpolate, -270, -40)
+    connect(rough, "", lerp_rough, "A", "rough scalar -> lerp A")
+    connect(rough_tex, "R", lerp_rough, "B", "rough tex R -> lerp B")
+    connect(use_rough, "", lerp_rough, "Alpha", "use rough -> lerp Alpha")
 
     def finish():
         require(MEL.connect_material_property(lerp_diffuse, "", unreal.MaterialProperty.MP_BASE_COLOR), "base color connect")
         require(MEL.connect_material_property(lerp_normal, "", unreal.MaterialProperty.MP_NORMAL), "normal connect")
-        require(MEL.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS), "roughness connect")
+        require(MEL.connect_material_property(lerp_rough, "", unreal.MaterialProperty.MP_ROUGHNESS), "roughness connect")
         require(MEL.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC), "metallic connect")
         MEL.recompile_material(mat)
     safe_call("finish MasterSurface", finish)
@@ -288,6 +372,18 @@ def create_instance(name, master, vectors=None, scalars=None, textures=None):
             if tex is not None:
                 MEL.set_material_instance_texture_parameter_value(inst, param, tex)
     safe_call("instance params " + name, apply)
+    tex_paths = {}
+    for param, tex in (textures or {}).items():
+        tex_paths[param] = tex.get_path_name() if tex is not None else None
+    INSTANCE_REPORT.append({
+        "instance": name, "unreal_path": path,
+        "parent": master.get_path_name(),
+        "vectors": {k: list(v) for k, v in (vectors or {}).items()},
+        "scalars": {k: float(v) for k, v in (scalars or {}).items()},
+        "textures": tex_paths,
+        "source_kind": ("polyhaven_cc0" if any(v and "T_BV_PH_" in v for v in tex_paths.values())
+                        else ("procedural_project" if any(tex_paths.values()) else "scalar_only")),
+    })
     require(EAL.save_loaded_asset(inst, False), "save instance " + name)
     log("INSTANCE=" + name)
     return inst
@@ -301,72 +397,108 @@ def find_texture(textures, *names):
 
 
 def instance_specs(textures):
-    cc0_floor_d = find_texture(textures, "T_BV_concrete_floor_diff_2k", "T_BV_concrete_floor_diffuse_2k")
-    cc0_floor_n = find_texture(textures, "T_BV_concrete_floor_nor_dx_2k", "T_BV_concrete_floor_normal_2k")
-    proc_floor_d = find_texture(textures, "T_BV_ConcreteFloor")
-    proc_floor_n = find_texture(textures, "T_BV_ConcreteFloor_N")
-    proc_wall_d = find_texture(textures, "T_BV_ConcreteWall")
-    proc_wall_n = find_texture(textures, "T_BV_ConcreteWall_N")
-    proc_wood = find_texture(textures, "T_BV_WoodPlanks")
-    proc_target = find_texture(textures, "T_BV_TargetFace")
-    proc_gravel = find_texture(textures, "T_BV_Gravel")
+    def ph(set_name, suffix):
+        return find_texture(textures, "T_BV_PH_{}_{}".format(set_name, suffix))
 
-    floor_diff = cc0_floor_d or proc_floor_d
-    floor_norm = cc0_floor_n or proc_floor_n
+    def proc(name):
+        return find_texture(textures, name)
+
+    def surface_maps(set_name, proc_d=None, proc_n=None):
+        # Real CC0 first, procedural fallback per-map (subsets keep working).
+        d = ph(set_name, "D") or (proc(proc_d) if proc_d else None)
+        n = ph(set_name, "N") or (proc(proc_n) if proc_n else None)
+        r = ph(set_name, "R")
+        return d, n, r
+
+    def scalars(diff, norm, rough_tex, roughness, metallic, uv, normal_strength=None):
+        return {
+            "Roughness": roughness, "Metallic": metallic, "UVScale": uv,
+            "NormalStrength": (0.9 if norm else 0.0) if normal_strength is None else normal_strength,
+            "UseDiffuseTexture": 1.0 if diff else 0.0,
+            "UseRoughnessTexture": 1.0 if rough_tex else 0.0,
+        }
+
+    def tex_params(d, n, r):
+        params = {}
+        if d is not None:
+            params["DiffuseMap"] = d
+        if n is not None:
+            params["NormalMap"] = n
+        if r is not None:
+            params["RoughnessMap"] = r
+        return params
+
+    floor_d, floor_n, floor_r = surface_maps("ConcreteFloor", "T_BV_ConcreteFloor", "T_BV_ConcreteFloor_N")
+    wall_d, wall_n, wall_r = surface_maps("ConcreteWall006", "T_BV_ConcreteWall", "T_BV_ConcreteWall_N")
+    asphalt_d, asphalt_n, asphalt_r = surface_maps("Asphalt01")
+    gravel_d, gravel_n, gravel_r = surface_maps("Gravel", "T_BV_Gravel", "T_BV_Gravel_N")
+    steel_d, steel_n, steel_r = surface_maps("BlueMetalPlate", "T_BV_MetalPlate", "T_BV_MetalPlate_N")
+    painted_d, painted_n, painted_r = surface_maps("PaintedMetalShutter")
+    wood_d, wood_n, wood_r = surface_maps("OakWoodPlanks", "T_BV_WoodPlanks", "T_BV_WoodPlanks_N")
+    plaster_d, plaster_n, plaster_r = surface_maps("PaintedPlasterWall")
+    rubber_d, rubber_n, rubber_r = surface_maps("RubberTiles")
+    fabric_d, fabric_n, fabric_r = surface_maps("QuatrefoilFabric")
+    target_d = proc("T_BV_TargetFace")
 
     return [
         ("MI_BV_ConcreteFloor", "surface",
-         {"BaseColor": (0.52, 0.515, 0.49)},
-         {"Roughness": 0.92, "Metallic": 0.0, "UVScale": 18.0,
-          "NormalStrength": 0.9 if floor_norm else 0.0,
-          "UseDiffuseTexture": 1.0 if floor_diff else 0.0},
-         {"DiffuseMap": floor_diff, "NormalMap": floor_norm}),
+         {"BaseColor": (0.92, 0.91, 0.88)},
+         scalars(floor_d, floor_n, floor_r, 0.94, 0.0, 18.0),
+         tex_params(floor_d, floor_n, floor_r)),
         ("MI_BV_ConcreteWall", "surface",
-         {"BaseColor": (0.58, 0.575, 0.55)},
-         {"Roughness": 0.95, "Metallic": 0.0, "UVScale": 8.0,
-          "NormalStrength": 0.8 if proc_wall_n else 0.0,
-          "UseDiffuseTexture": 1.0 if proc_wall_d else 0.0},
-         {"DiffuseMap": proc_wall_d, "NormalMap": proc_wall_n}),
+         {"BaseColor": (0.95, 0.94, 0.91)},
+         scalars(wall_d, wall_n, wall_r, 0.96, 0.0, 8.0),
+         tex_params(wall_d, wall_n, wall_r)),
         ("MI_BV_Asphalt", "surface",
-         {"BaseColor": (0.16, 0.16, 0.16)},
-         {"Roughness": 0.98, "Metallic": 0.0, "UVScale": 24.0, "NormalStrength": 0.0, "UseDiffuseTexture": 0.0}, {}),
+         {"BaseColor": (0.55, 0.55, 0.55)},
+         scalars(asphalt_d, asphalt_n, asphalt_r, 0.98, 0.0, 24.0),
+         tex_params(asphalt_d, asphalt_n, asphalt_r)),
         ("MI_BV_Gravel", "surface",
-         {"BaseColor": (0.45, 0.43, 0.40)},
-         {"Roughness": 1.0, "Metallic": 0.0, "UVScale": 16.0,
-          "NormalStrength": 0.7 if proc_gravel else 0.0,
-          "UseDiffuseTexture": 1.0 if proc_gravel else 0.0},
-         {"DiffuseMap": proc_gravel}),
+         {"BaseColor": (0.85, 0.82, 0.78)},
+         scalars(gravel_d, gravel_n, gravel_r, 1.0, 0.0, 16.0),
+         tex_params(gravel_d, gravel_n, gravel_r)),
         ("MI_BV_DarkSteel", "surface",
-         {"BaseColor": (0.16, 0.17, 0.18)},
-         {"Roughness": 0.45, "Metallic": 0.9, "UVScale": 2.0, "NormalStrength": 0.0, "UseDiffuseTexture": 0.0}, {}),
+         {"BaseColor": (0.32, 0.34, 0.38)},
+         scalars(steel_d, steel_n, steel_r, 0.55, 0.85, 2.0),
+         tex_params(steel_d, steel_n, steel_r)),
         ("MI_BV_BrushedSteel", "surface",
          {"BaseColor": (0.55, 0.57, 0.59)},
-         {"Roughness": 0.38, "Metallic": 1.0, "UVScale": 3.0, "NormalStrength": 0.0, "UseDiffuseTexture": 0.0}, {}),
+         {"Roughness": 0.38, "Metallic": 1.0, "UVScale": 3.0,
+          "NormalStrength": 0.0, "UseDiffuseTexture": 0.0, "UseRoughnessTexture": 0.0}, {}),
         ("MI_BV_PaintedSteel", "surface",
-         {"BaseColor": (0.22, 0.26, 0.24)},
-         {"Roughness": 0.62, "Metallic": 0.6, "UVScale": 6.0, "NormalStrength": 0.0, "UseDiffuseTexture": 0.0}, {}),
+         {"BaseColor": (0.75, 0.82, 0.74)},
+         scalars(painted_d, painted_n, painted_r, 0.62, 0.45, 5.0),
+         tex_params(painted_d, painted_n, painted_r)),
         ("MI_BV_WeaponPolymer", "surface",
          {"BaseColor": (0.09, 0.09, 0.095)},
-         {"Roughness": 0.62, "Metallic": 0.05, "UVScale": 1.0, "NormalStrength": 0.0, "UseDiffuseTexture": 0.0}, {}),
+         {"Roughness": 0.62, "Metallic": 0.05, "UVScale": 1.0,
+          "NormalStrength": 0.0, "UseDiffuseTexture": 0.0, "UseRoughnessTexture": 0.0}, {}),
         ("MI_BV_WeaponMetal", "surface",
          {"BaseColor": (0.13, 0.13, 0.14)},
-         {"Roughness": 0.42, "Metallic": 0.9, "UVScale": 1.0, "NormalStrength": 0.0, "UseDiffuseTexture": 0.0}, {}),
+         {"Roughness": 0.42, "Metallic": 0.9, "UVScale": 1.0,
+          "NormalStrength": 0.0, "UseDiffuseTexture": 0.0, "UseRoughnessTexture": 0.0}, {}),
         ("MI_BV_Rubber", "surface",
-         {"BaseColor": (0.05, 0.05, 0.05)},
-         {"Roughness": 0.95, "Metallic": 0.0, "UVScale": 4.0, "NormalStrength": 0.0, "UseDiffuseTexture": 0.0}, {}),
+         {"BaseColor": (0.35, 0.35, 0.35)},
+         scalars(rubber_d, rubber_n, rubber_r, 0.96, 0.0, 5.0),
+         tex_params(rubber_d, rubber_n, rubber_r)),
         ("MI_BV_CrateWood", "surface",
-         {"BaseColor": (0.45, 0.33, 0.20)},
-         {"Roughness": 0.85, "Metallic": 0.0, "UVScale": 1.0,
-          "NormalStrength": 0.0, "UseDiffuseTexture": 1.0 if proc_wood else 0.0},
-         {"DiffuseMap": proc_wood}),
+         {"BaseColor": (0.95, 0.88, 0.78)},
+         scalars(wood_d, wood_n, wood_r, 0.85, 0.0, 1.0),
+         tex_params(wood_d, wood_n, wood_r)),
+        ("MI_BV_Fabric", "surface",
+         {"BaseColor": (0.62, 0.60, 0.52)},
+         scalars(fabric_d, fabric_n, fabric_r, 0.95, 0.0, 2.0),
+         tex_params(fabric_d, fabric_n, fabric_r)),
         ("MI_BV_SafetyYellow", "surface",
          {"BaseColor": (0.82, 0.60, 0.07)},
-         {"Roughness": 0.70, "Metallic": 0.0, "UVScale": 1.0, "NormalStrength": 0.0, "UseDiffuseTexture": 0.0}, {}),
+         {"Roughness": 0.70, "Metallic": 0.0, "UVScale": 1.0,
+          "NormalStrength": 0.0, "UseDiffuseTexture": 0.0, "UseRoughnessTexture": 0.0}, {}),
         ("MI_BV_TrainingTarget", "surface",
          {"BaseColor": (0.90, 0.88, 0.84)},
          {"Roughness": 0.80, "Metallic": 0.0, "UVScale": 1.0,
-          "NormalStrength": 0.0, "UseDiffuseTexture": 1.0 if proc_target else 0.0},
-         {"DiffuseMap": proc_target}),
+          "NormalStrength": 0.0, "UseDiffuseTexture": 1.0 if target_d else 0.0,
+          "UseRoughnessTexture": 0.0},
+         tex_params(target_d, None, None)),
         ("MI_BV_IndustrialLight", "emissive",
          {"EmissiveColor": (2.2, 2.1, 1.9)}, {}, {}),
         ("MI_BV_MuzzleFlash", "emissive",
@@ -391,10 +523,28 @@ def run(mode):
     if mode == "VERIFY":
         missing = [p for p in expected if not EAL.does_asset_exist(p)]
         require(not missing, "Missing material assets: {}".format(missing))
+        # When real CC0 textures were imported, core instances must use them.
+        tex_report = saved_report_path("BVTextureReport.json")
+        if os.path.isfile(tex_report):
+            with open(tex_report, encoding="utf-8") as handle:
+                tex_payload = json.load(handle)
+            if int(tex_payload.get("real_count", 0)) >= 36:
+                for inst_name in ("MI_BV_ConcreteFloor", "MI_BV_ConcreteWall",
+                                  "MI_BV_CrateWood", "MI_BV_Rubber"):
+                    inst = EAL.load_asset(INST_DIR + "/" + inst_name)
+                    tex = None
+                    try:
+                        tex = MEL.get_material_instance_texture_parameter_value(inst, "DiffuseMap")
+                    except Exception as exc:
+                        log("WARN texture param read {}: {}".format(inst_name, exc))
+                    require(tex is not None and "T_BV_PH_" in tex.get_path_name(),
+                            "{} does not use a real PolyHaven diffuse: {}".format(
+                                inst_name, tex.get_path_name() if tex else None))
+                    log("REAL_TEXTURE_VERIFIED={} -> {}".format(inst_name, tex.get_path_name()))
         log("MATERIALS_OK={}".format(len(expected)))
         return
 
-    textures = import_all_textures()
+    textures = get_or_import_textures()
     master_surface = build_master_surface()
     master_glass = build_master_glass()
     master_emissive = build_master_emissive()
@@ -406,6 +556,20 @@ def run(mode):
         created += 1
 
     log("MATERIALS_CREATED={}".format(created))
+    script_file = os.path.abspath(__file__) if "__file__" in globals() else ""
+    report = {
+        "engine": version, "generated_at": datetime.datetime.now().isoformat(),
+        "script": "Tools/Editor/bv_generate_materials.py",
+        "script_sha256": sha256_file(script_file) if script_file and os.path.isfile(script_file) else "",
+        "textures_available": sorted(textures.keys()),
+        "real_texture_count": sum(1 for k in textures if k.startswith("T_BV_PH_")),
+        "instances": INSTANCE_REPORT,
+    }
+    report_file = saved_report_path("BVMaterialReport.json")
+    os.makedirs(os.path.dirname(report_file), exist_ok=True)
+    with open(report_file, "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2, ensure_ascii=False)
+    log("MATERIAL_REPORT={} real_textures={}".format(report_file, report["real_texture_count"]))
     if FAILURES:
         log("MATERIAL_WARNINGS={}".format(len(FAILURES)))
         for failure in FAILURES[:10]:

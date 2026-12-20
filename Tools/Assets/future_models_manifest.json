@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "note": "BLACK VEIL future-art candidate models (session 002, P2). PolyHaven models are CC0 (same license page as textures: https://polyhaven.com/license). Asset ids below were seen on the official https://polyhaven.com/models page consulted 2026-12-20. NO file has been downloaded and NO format/size is claimed here: each id must be verified live against the PolyHaven files API (existence, format, size, md5) before any download, exactly like the texture pipeline. Everything stays optional and decoupled from the vertical slice. Additional-download budget without asking: 3 GB.",
+  "future_mission_map_target": "/Game/BlackVeil/Maps/Missions/L_OperationMidnight (design target only; no .umap is created by this manifest)",
+  "categories_page": "https://polyhaven.com/models",
+  "asset_page_pattern": "https://polyhaven.com/a/{asset_id}",
+  "candidates": [
+    {
+      "id": "barrel_01_candidate",
+      "asset_id": "Barrel_01",
+      "category": "containers-storage",
+      "use": "Industrial drums/barriers in future range and mission exteriors",
+      "status": "candidate_needs_api_verification",
+      "license": "CC0-1.0",
+      "license_url": "https://polyhaven.com/license"
+    },
+    {
+      "id": "portable_generator_candidate",
+      "asset_id": "portable_generator",
+      "category": "industrial-infrastructure",
+      "use": "Industrial equipment props, power points",
+      "status": "candidate_needs_api_verification",
+      "license": "CC0-1.0",
+      "license_url": "https://polyhaven.com/license"
+    },
+    {
+      "id": "flood_lights_candidate",
+      "asset_id": "flood_lights",
+      "category": "lighting",
+      "use": "Exterior/interior industrial floodlight fixtures",
+      "status": "candidate_needs_api_verification",
+      "license": "CC0-1.0",
+      "license_url": "https://polyhaven.com/license"
+    },
+    {
+      "id": "drill_01_candidate",
+      "asset_id": "Drill_01",
+      "category": "tools-equipment",
+      "use": "Workbench tools and handling props",
+      "status": "candidate_needs_api_verification",
+      "license": "CC0-1.0",
+      "license_url": "https://polyhaven.com/license"
+    },
+    {
+      "id": "rollershutter_window_03_candidate",
+      "asset_id": "rollershutter_window_03",
+      "category": "architecture",
+      "use": "Doors/shutters/windows reference for future interiors (original scenes only)",
+      "status": "candidate_needs_api_verification",
+      "license": "CC0-1.0",
+      "license_url": "https://polyhaven.com/license"
+    },
+    {
+      "id": "grass_medium_01_candidate",
+      "asset_id": "grass_medium_01",
+      "category": "nature",
+      "use": "Exterior ground detail for future mission map",
+      "status": "candidate_needs_api_verification",
+      "license": "CC0-1.0",
+      "license_url": "https://polyhaven.com/license"
+    }
+  ],
+  "excluded": [
+    {
+      "category": "weapons",
+      "reason": "BLACK VEIL weapons are original fictional designs; real scanned weapon models will not be adopted as the player weapons. The category exists on PolyHaven but is intentionally not a candidate source here."
+    }
+  ]
+}

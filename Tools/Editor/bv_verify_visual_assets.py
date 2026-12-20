@@ -31,6 +31,42 @@ def path_of(obj):
     return obj.get_path_name() if obj is not None else "<None>"
 
 
+def load_saved_json(name):
+    try:
+        saved = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())
+        path = os.path.join(saved, name)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as handle:
+                return json.load(handle), path
+    except Exception as exc:
+        log("WARN saved report {}: {}".format(name, exc))
+    return None, None
+
+
+def instance_texture(inst, param):
+    try:
+        tex = unreal.MaterialEditingLibrary.get_material_instance_texture_parameter_value(inst, param)
+        return tex.get_path_name() if tex is not None else None
+    except Exception as exc:
+        log("WARN texture param {}.{}: {}".format(inst.get_name(), param, exc))
+        return None
+
+
+def texture_folder_counts():
+    ph = 0
+    procedural = 0
+    try:
+        for package_path in EAL.list_assets(ROOT + "/Textures", recursive=True, include_folder=False):
+            short = str(package_path).rsplit("/", 1)[-1]
+            if short.startswith("T_BV_PH_"):
+                ph += 1
+            elif short.startswith("T_BV_"):
+                procedural += 1
+    except Exception as exc:
+        log("WARN texture folder scan: {}".format(exc))
+    return ph, procedural
+
+
 def run(mode):
     require_mode = mode or "VERIFY"
     version = unreal.SystemLibrary.get_engine_version()
@@ -46,7 +82,7 @@ def run(mode):
         "MI_BV_ConcreteFloor", "MI_BV_ConcreteWall", "MI_BV_Asphalt", "MI_BV_Gravel",
         "MI_BV_DarkSteel", "MI_BV_BrushedSteel", "MI_BV_PaintedSteel",
         "MI_BV_WeaponPolymer", "MI_BV_WeaponMetal", "MI_BV_Rubber",
-        "MI_BV_CrateWood", "MI_BV_SafetyYellow", "MI_BV_TrainingTarget",
+        "MI_BV_CrateWood", "MI_BV_Fabric", "MI_BV_SafetyYellow", "MI_BV_TrainingTarget",
         "MI_BV_IndustrialLight", "MI_BV_MuzzleFlash", "MI_BV_Glass",
     ]
     for name in instances:
@@ -105,6 +141,38 @@ def run(mode):
     for native in ("BVTrainingTarget", "BVWeaponBase", "BVImpactFlashActor"):
         cls = unreal.load_class(None, "/Script/BlackVeil." + native)
         check(cls is not None, "native class loads: " + native)
+
+
+    # Real-texture coherence: when the texture pipeline ran, the imported
+    # PolyHaven count must match the packages and core instances must use them.
+    ph_count, proc_count = texture_folder_counts()
+    log("TEXTURE_PACKAGES ph={} procedural={}".format(ph_count, proc_count))
+    tex_report, tex_report_path = load_saved_json("BVTextureReport.json")
+    if tex_report is not None:
+        real_expected = int(tex_report.get("real_count", 0))
+        check(ph_count >= real_expected,
+              "PolyHaven texture packages present ({}/{}) report={}".format(
+                  ph_count, real_expected, tex_report_path))
+        if real_expected >= 36:
+            for inst_name in ("MI_BV_ConcreteFloor", "MI_BV_ConcreteWall",
+                              "MI_BV_CrateWood", "MI_BV_Rubber"):
+                inst = EAL.load_asset(ROOT + "/Materials/Instances/" + inst_name)
+                used = instance_texture(inst, "DiffuseMap") if inst is not None else None
+                check(bool(used) and "T_BV_PH_" in used,
+                      "{} uses real PolyHaven diffuse ({})".format(inst_name, used))
+    else:
+        check(ph_count >= 36 or proc_count >= 12,
+              "texture packages present (ph={}, procedural={}); run ImportTextures for the full PH check".format(
+                  ph_count, proc_count))
+
+    range_report, _range_path = load_saved_json("BVTrainingRangeReport.json")
+    if range_report is not None:
+        check(range_report.get("status") == "ok",
+              "training range report ok ({})".format(range_report.get("status")))
+    char_report, _char_path = load_saved_json("BVCharacterConfigReport.json")
+    if char_report is not None:
+        check(char_report.get("status") in ("skeletal", "proxy_only"),
+              "character config report status={}".format(char_report.get("status")))
 
     passed = sum(1 for ok, _ in CHECKS if ok)
     failed = [msg for ok, msg in CHECKS if not ok]

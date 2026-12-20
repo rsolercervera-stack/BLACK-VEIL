@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "BLACK VEIL vertical-slice asset manifest. Only PolyHaven (CC0) texture sets are listed. 'verified' means the PolyHaven file API endpoint and the CC0 license page were checked remotely on 2026-12-20. 'candidate' entries are resolved live at download time through the official PolyHaven API (preferred id first, then scored search over the assets index); an entry is only downloaded after the API confirms existence, size and md5. No URL, hash or license is invented here.",
+  "note": "BLACK VEIL vertical-slice asset manifest. Only PolyHaven (CC0) texture sets are listed. 'verified' means the PolyHaven file API endpoint and the CC0 license page were checked remotely on 2026-12-20. 'candidate' entries are resolved live at download time through the official PolyHaven API (preferred id first, then scored search over the assets index); an entry is only downloaded after the API confirms existence, size and md5. No URL, hash or license is invented here. Session 002: the owner PC resolved and downloaded all 12 sets (36 files, 68.6 MB) with md5 verification; preferred_ids now record the real resolved PolyHaven ids.",
   "defaults": {
     "source": "polyhaven",
     "api_files_endpoint": "https://api.polyhaven.com/files/{id}",
@@ -13,153 +13,242 @@
     "resolution": "2k",
     "secondary_resolution": "1k",
     "format": "jpg",
-    "maps": ["diffuse", "normal", "roughness"]
+    "maps": [
+      "diffuse",
+      "normal",
+      "roughness"
+    ]
   },
   "entries": [
     {
       "id": "concrete_floor",
       "type": "texture_set",
       "status": "verified",
-      "preferred_ids": ["concrete_floor"],
-      "search_terms": ["concrete floor"],
+      "preferred_ids": [
+        "concrete_floor"
+      ],
+      "search_terms": [
+        "concrete floor"
+      ],
       "resolution": "2k",
       "priority": "high",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_concrete_floor",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_ConcreteFloor_D",
       "size_estimate_mb": 12,
-      "note": "Files API verified remotely: Diffuse/nor_dx/rough/arm keys exist at 1k/2k/4k/8k with md5+size per file (e.g. 2k diffuse jpg = 4169270 bytes)."
+      "note": "Files API verified remotely: Diffuse/nor_dx/rough/arm keys exist at 1k/2k/4k/8k with md5+size per file (e.g. 2k diffuse jpg = 4169270 bytes).",
+      "texture_set_name": "ConcreteFloor",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "concrete_wall",
       "type": "texture_set",
-      "status": "candidate",
-      "preferred_ids": [],
-      "search_terms": ["concrete wall", "damaged concrete", "concrete"],
+      "status": "verified_by_owner_download",
+      "preferred_ids": [
+        "concrete_wall_006"
+      ],
+      "search_terms": [
+        "concrete wall",
+        "damaged concrete",
+        "concrete"
+      ],
       "resolution": "2k",
       "priority": "high",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_concrete_wall",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_ConcreteWall006_D",
       "size_estimate_mb": 12,
-      "note": "Resolved live by scored search (name/tags/category) at download time."
+      "note": "Resolved live by scored search (name/tags/category) at download time.",
+      "texture_set_name": "ConcreteWall006",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "asphalt",
       "type": "texture_set",
-      "status": "candidate",
-      "preferred_ids": [],
-      "search_terms": ["asphalt"],
+      "status": "verified_by_owner_download",
+      "preferred_ids": [
+        "asphalt_01"
+      ],
+      "search_terms": [
+        "asphalt"
+      ],
       "resolution": "2k",
       "priority": "medium",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_asphalt",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_Asphalt01_D",
       "size_estimate_mb": 10,
-      "note": "Exterior apron of the training range."
+      "note": "Exterior apron of the training range.",
+      "texture_set_name": "Asphalt01",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "gravel",
       "type": "texture_set",
-      "status": "candidate",
-      "preferred_ids": [],
-      "search_terms": ["gravel"],
+      "status": "verified_by_owner_download",
+      "preferred_ids": [
+        "gravel"
+      ],
+      "search_terms": [
+        "gravel"
+      ],
       "resolution": "1k",
       "priority": "low",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_gravel",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_Gravel_D",
       "size_estimate_mb": 4,
-      "note": "Exterior ground detail."
+      "note": "Exterior ground detail.",
+      "texture_set_name": "Gravel",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "metal_plate",
       "type": "texture_set",
-      "status": "candidate",
-      "preferred_ids": [],
-      "search_terms": ["metal plate", "diamond plate", "metal"],
+      "status": "verified_by_owner_download",
+      "preferred_ids": [
+        "blue_metal_plate"
+      ],
+      "search_terms": [
+        "metal plate",
+        "diamond plate",
+        "metal"
+      ],
       "resolution": "2k",
       "priority": "high",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_metal_plate",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_BlueMetalPlate_D",
       "size_estimate_mb": 12,
-      "note": "Steel structures, doors, barriers."
+      "note": "Steel structures, doors, barriers.",
+      "texture_set_name": "BlueMetalPlate",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "corrugated_metal",
       "type": "texture_set",
-      "status": "candidate",
-      "preferred_ids": [],
-      "search_terms": ["corrugated metal", "painted metal", "metal"],
+      "status": "verified_by_owner_download",
+      "preferred_ids": [
+        "painted_metal_shutter"
+      ],
+      "search_terms": [
+        "corrugated metal",
+        "painted metal",
+        "metal"
+      ],
       "resolution": "2k",
       "priority": "medium",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_corrugated_metal",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_PaintedMetalShutter_D",
       "size_estimate_mb": 12,
-      "note": "Cladding and containers."
+      "note": "Cladding and containers.",
+      "texture_set_name": "PaintedMetalShutter",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "wood_planks",
       "type": "texture_set",
-      "status": "candidate",
-      "preferred_ids": [],
-      "search_terms": ["wood planks", "planks", "wood"],
+      "status": "verified_by_owner_download",
+      "preferred_ids": [
+        "oak_wood_planks"
+      ],
+      "search_terms": [
+        "wood planks",
+        "planks",
+        "wood"
+      ],
       "resolution": "2k",
       "priority": "medium",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_wood_planks",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_OakWoodPlanks_D",
       "size_estimate_mb": 12,
-      "note": "Crates and pallets."
+      "note": "Crates and pallets.",
+      "texture_set_name": "OakWoodPlanks",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "dark_wood",
       "type": "texture_set",
-      "status": "candidate",
-      "preferred_ids": [],
-      "search_terms": ["dark wood", "wood"],
+      "status": "verified_by_owner_download",
+      "preferred_ids": [
+        "dark_wood"
+      ],
+      "search_terms": [
+        "dark wood",
+        "wood"
+      ],
       "resolution": "1k",
       "priority": "low",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_dark_wood",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_DarkWood_D",
       "size_estimate_mb": 6,
-      "note": "Interior furniture later."
+      "note": "Interior furniture later.",
+      "texture_set_name": "DarkWood",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "plaster_wall",
       "type": "texture_set",
-      "status": "candidate",
-      "preferred_ids": [],
-      "search_terms": ["plaster wall", "plaster", "white wall"],
+      "status": "verified_by_owner_download",
+      "preferred_ids": [
+        "painted_plaster_wall"
+      ],
+      "search_terms": [
+        "plaster wall",
+        "plaster",
+        "white wall"
+      ],
       "resolution": "2k",
       "priority": "medium",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_plaster_wall",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_PaintedPlasterWall_D",
       "size_estimate_mb": 10,
-      "note": "Interior walls."
+      "note": "Interior walls.",
+      "texture_set_name": "PaintedPlasterWall",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "rubber_dark",
       "type": "texture_set",
-      "status": "candidate",
-      "preferred_ids": [],
-      "search_terms": ["rubber", "dark rubber"],
+      "status": "verified_by_owner_download",
+      "preferred_ids": [
+        "rubber_tiles"
+      ],
+      "search_terms": [
+        "rubber",
+        "dark rubber"
+      ],
       "resolution": "1k",
       "priority": "low",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_rubber_dark",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_RubberTiles_D",
       "size_estimate_mb": 4,
-      "note": "Mats, grips, seals."
+      "note": "Mats, grips, seals.",
+      "texture_set_name": "RubberTiles",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "fabric_dark",
       "type": "texture_set",
-      "status": "candidate",
+      "status": "verified_by_owner_download",
       "preferred_terms_note": "search only",
-      "preferred_ids": [],
-      "search_terms": ["fabric", "canvas"],
+      "preferred_ids": [
+        "quatrefoil_jacquard_fabric"
+      ],
+      "search_terms": [
+        "fabric",
+        "canvas"
+      ],
       "resolution": "1k",
       "priority": "low",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_fabric_dark",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_QuatrefoilFabric_D",
       "size_estimate_mb": 4,
-      "note": "Sandbags, covers."
+      "note": "Sandbags, covers.",
+      "texture_set_name": "QuatrefoilFabric",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     },
     {
       "id": "marble_dark",
       "type": "texture_set",
-      "status": "candidate",
-      "preferred_ids": [],
-      "search_terms": ["marble"],
+      "status": "verified_by_owner_download",
+      "preferred_ids": [
+        "marble_01"
+      ],
+      "search_terms": [
+        "marble"
+      ],
       "resolution": "2k",
       "priority": "low",
-      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_marble_dark",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_PH_Marble01_D",
       "size_estimate_mb": 10,
-      "note": "Future mansion (Operacion Medianoche); not required for the slice."
+      "note": "Future mansion (Operacion Medianoche); not required for the slice.",
+      "texture_set_name": "Marble01",
+      "owner_verified_download": "2026-12-20 session 002: 36 files (diffuse/normal DX/roughness per set) downloaded and md5-verified on owner PC"
     }
   ],
   "manual_sources": [
