@@ -5,13 +5,16 @@ CONFIGURE mode (orchestrator backs up first):
     BVWeaponComponent loadout (slot 0 primary, slot 1 secondary).
   * Assigns DA_BVRegionProfile_Mannequin to the player's damage component
     when the asset exists.
-  * Tries to give the L_TrainingRange test characters an engine mannequin
-    SkeletalMesh + PhysicsAsset (probed paths; capsule proxy remains and
-    is logged when nothing is found - never faked).
+  * Range test characters are configured separately by
+    bv_configure_characters.py (stage 14 of the orchestrator).
 VERIFY mode: reloads the assets and asserts the assignments persisted.
 The BP player mesh is intentionally NOT assigned here (first-person
 visibility is handled by the C++ camera/hide pattern; see Phase 018 notes).
 """
+import datetime
+import hashlib
+import json
+import os
 import unreal
 
 ROOT = "/Game/BlackVeil"
@@ -26,20 +29,6 @@ BEL = unreal.BlueprintEditorLibrary
 LEVELS = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 EDITOR = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
 
-SK_CANDIDATES = [
-    "/Engine/Characters/Mannequins/Meshes/SK_Mannequin",
-    "/Engine/Characters/Mannequins/Meshes/SK_Manny_Simple",
-    "/Engine/Characters/Mannequins/Meshes/SK_Quinn_Simple",
-    "/Engine/Characters/Mannequins/Meshes/SK_Manny",
-    "/Engine/Characters/Mannequins/Meshes/SK_Quinn",
-]
-PA_CANDIDATES = [
-    "/Engine/Characters/Mannequins/Meshes/PA_Mannequin",
-    "/Engine/Characters/Mannequins/Meshes/PA_Manny_Simple",
-    "/Engine/Characters/Mannequins/Meshes/PA_Quinn_Simple",
-    "/Engine/Characters/Mannequins/Meshes/PA_Manny",
-    "/Engine/Characters/Mannequins/Meshes/PA_Quinn",
-]
 
 
 def log(message):
@@ -53,14 +42,6 @@ def require(condition, message):
 
 def path_of(obj):
     return obj.get_path_name() if obj is not None else "<None>"
-
-
-def find_first_asset(paths):
-    for path in paths:
-        obj = EAL.load_asset(path)
-        if obj is not None:
-            return obj, path
-    return None, None
 
 
 def get_component_of_type(cdo, py_class):
@@ -80,29 +61,30 @@ def get_component_of_type(cdo, py_class):
     return None
 
 
-def configure_skeletal(actor, label):
-    comp = actor.get_component_by_class(unreal.SkeletalMeshComponent)
-    if comp is None:
-        log("WARN {}: no skeletal mesh component".format(label))
-        return False
-    mesh, mesh_path = find_first_asset(SK_CANDIDATES)
-    if mesh is None:
-        log("WARN {}: no engine mannequin found (capsule proxy remains)".format(label))
-        return False
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 256), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_configure_report(mode, paths):
     try:
-        comp.set_skeletal_mesh(mesh)
-    except Exception as exc:
-        log("WARN {} set_skeletal_mesh: {}".format(label, exc))
-        return False
-    log("SKELETAL_MESH={} -> {}".format(label, mesh_path))
-    physics, pa_path = find_first_asset(PA_CANDIDATES)
-    if physics is not None:
-        try:
-            comp.set_editor_property("physics_asset_override", physics)
-            log("PHYSICS_ASSET={} -> {}".format(label, pa_path))
-        except Exception as exc:
-            log("WARN {} physics_asset_override: {}".format(label, exc))
-    return True
+        candidate = os.path.abspath(__file__)
+        script_hash = sha256_file(candidate) if os.path.isfile(candidate) else ""
+    except Exception:
+        script_hash = ""
+    saved = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())
+    path = os.path.join(saved, "BVConfigureReport.json")
+    payload = {"mode": mode, "status": "ok", "loadout": paths,
+               "script": "Tools/Editor/bv_configure_vertical_slice.py",
+               "script_sha256": script_hash,
+               "written_at": datetime.datetime.now().isoformat()}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2, ensure_ascii=False)
+    log("CONFIGURE_REPORT=" + path)
 
 
 def player_cdo():
@@ -167,22 +149,7 @@ def run(mode):
         require(EAL.save_loaded_asset(bp, False), "Could not save player Blueprint")
         log("PLAYER_BLUEPRINT_SAVED")
 
-        # Skeletal meshes for range dummies (best effort, logged honestly).
-        if EAL.does_asset_exist(RANGE_PATH):
-            require(LEVELS.load_level(RANGE_PATH), "Could not load training range")
-            world = EDITOR.get_editor_world()
-            test_cls = unreal.load_class(None, "/Script/BlackVeil.BVTestCharacter")
-            dummies = unreal.GameplayStatics.get_all_actors_of_class(world, test_cls)
-            configured = 0
-            for actor in dummies:
-                if configure_skeletal(actor, actor.get_actor_label()):
-                    configured += 1
-            log("RANGE_DUMMIES_CONFIGURED={}".format(configured))
-            if configured:
-                require(LEVELS.save_current_level(), "Could not save range after skeletal configure")
-                log("RANGE_SAVED_AFTER_SKELETAL")
-        else:
-            log("WARN training range not generated yet (skipped skeletal step)")
+        # Range dummies are configured by bv_configure_characters.py (stage 14).
 
     # Assert final state (fresh read in both modes).
     _, cdo2 = player_cdo()
@@ -200,6 +167,7 @@ def run(mode):
             log("PLAYER_B_CAN_CROUCH={}".format(movement.get_editor_property("b_can_crouch")))
         except Exception as exc:
             log("WARN b_can_crouch read: {}".format(exc))
+    write_configure_report(mode, paths)
     log("FINISHED=" + mode)
 
 

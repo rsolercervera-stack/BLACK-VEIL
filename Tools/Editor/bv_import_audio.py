@@ -6,6 +6,9 @@ into /Game/BlackVeil/Audio/, then assigns them to the DA_* weapon
 definitions (fire/reload/dry/impact slots). Existing DA assets are backed
 up by the orchestrator before this runs. Modes: IMPORT (default), VERIFY.
 """
+import datetime
+import hashlib
+import json
 import os
 import unreal
 
@@ -70,6 +73,33 @@ def import_sound(stem):
     return sound
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 256), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_audio_report(mode, assignments):
+    try:
+        candidate = os.path.abspath(__file__)
+        script_hash = sha256_file(candidate) if os.path.isfile(candidate) else ""
+    except Exception:
+        script_hash = ""
+    saved = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())
+    path = os.path.join(saved, "BVAudioReport.json")
+    payload = {"mode": mode, "status": "ok", "sounds": SOUND_FILES,
+               "assignments": assignments,
+               "script": "Tools/Editor/bv_import_audio.py",
+               "script_sha256": script_hash,
+               "written_at": datetime.datetime.now().isoformat()}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2, ensure_ascii=False)
+    log("AUDIO_REPORT=" + path)
+
+
 def run(mode):
     require(mode in ("IMPORT", "VERIFY"), "Invalid audio mode: " + mode)
     version = unreal.SystemLibrary.get_engine_version()
@@ -85,6 +115,7 @@ def run(mode):
         log("SOUNDS_IMPORTED={}".format(len(SOUND_FILES)))
 
         assigned = 0
+        assignments = {}
         for weapon_name, fire_stem in FIRE_SOUND_BY_WEAPON.items():
             wpath = WEAPONS_DIR + "/" + weapon_name
             definition = EAL.load_asset(wpath)
@@ -100,8 +131,11 @@ def run(mode):
             definition.set_editor_property("impact_sound", impact)
             require(EAL.save_loaded_asset(definition, False), "Could not save: " + wpath)
             assigned += 1
+            assignments[weapon_name] = {"fire": fire_stem, "reload": "S_BV_WeaponReload",
+                                        "dry_fire": "S_BV_DryFire", "impact": "S_BV_ImpactGeneral"}
             log("WEAPON_SOUNDS_ASSIGNED=" + weapon_name)
         log("WEAPONS_ASSIGNED={}".format(assigned))
+        write_audio_report(mode, assignments)
     else:
         for stem in SOUND_FILES:
             path = AUDIO_DIR + "/" + stem
@@ -114,6 +148,7 @@ def run(mode):
                 require(value is not None,
                         "{}.{} is empty (audio not assigned)".format(weapon_name, prop))
         log("AUDIO_OK={}".format(len(SOUND_FILES)))
+        write_audio_report(mode, {name: {"fire": stem} for name, stem in FIRE_SOUND_BY_WEAPON.items()})
     log("FINISHED=" + mode)
 
 
