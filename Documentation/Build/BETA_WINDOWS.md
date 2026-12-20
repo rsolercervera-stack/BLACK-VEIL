@@ -87,7 +87,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\Build
 | `-PrepareContent` | Genera/verifica el contenido del slice antes de construir. |
 | `-Resume` | Continúa la última corrida (reutiliza compilación/paquete de staging si siguen válidos). |
 | `-BuildOnly` | Solo compila el juego; no cocina ni empaqueta. |
-| `-PackageOnly` | Salta la compilación (usa el binario ya compilado). |
+| `-PackageOnly` | Salta la compilación (usa el binario ya compilado). Si el target Editor está desactualizado respecto a tus fuentes C++, la fase de cocción se detiene con instrucciones (nunca cocina con módulos viejos). Sin `-PackageOnly`, el Editor se compila antes de cocinar solo cuando está desactualizado. |
 | `-VerifyOnly` | Solo verifica la build ya promovida en `Current`. |
 | `-SmokeTest` | Arranca el **ejecutable empaquetado** (nunca el editor), ejecuta checkpoints reales y sale limpio. `-SmokeNullRHI` lo hace sin ventana (no verifica gráficos). |
 | `-Launch` | Abre el juego al terminar. |

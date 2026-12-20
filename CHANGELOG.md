@@ -2,6 +2,22 @@
 
 Formato: cambios reales por versión (sin fechas de finalización falsas). Las entradas describen código presente en el repositorio; la compilación UE se anota aparte cuando exista.
 
+## [Sin publicar] — HOTFIX 015 (2026-12-21): quoting de cmd.exe en la construccion de la beta
+
+Primera build real en el PC del propietario (tras 20/20 del ejecutor y 19/19 del empaquetador): fase 06 fallaba con `Unable to find project 'C:\GameDev\BlackVeil\BlackVeil.uproject -WaitMutex -NoHotReload -MaxParallelActions=3'`. El proyecto existia; lo roto era la delimitacion de la linea `cmd.exe /c`.
+
+### Causa raiz
+
+Sin `/s`, `cmd.exe /c` elimina la **primera y la ultima** comillas de una orden que empieza con comillas. La forma manual `'/c ""<bat>" ... "-Project=<ruta>" -WaitMutex ...'` no llevaba comilla exterior de cierre, asi que la ultima comilla de la cadena era la que cierra `-Project=...`: cmd se la comia y `-Project` absorbia todos los flags siguientes. El test sintetico del HOTFIX 014 no lo detectaba porque su ultimo argumento entrecomillado era el ultimo de la cola (perder su comilla de cierre no cambia el valor).
+
+### Corregido
+
+- Generador compartido `Get-BVCmdBatchRawArguments` en el modulo comun: emite `/d /s /c ""<bat>" <args>"` (sin stripping; comillas exteriores cerradas). Builders de produccion `Get-BVBuildBatRawArguments` y `Get-BVRunUatCookRawArguments`.
+- Migrados todos los sitios: `BuildBlackVeilBeta.ps1` (build + cook), `SetupVerticalSlice.ps1`, `Tools/Build/BuildEditor.ps1`, `Tools/Build/BuildGame.ps1`, `Tools/Packaging/PackageWindows.ps1` (conserva su `-build`) y `Tools/Build/GenerateProjectFiles.ps1` (de `&` + `$LASTEXITCODE` al ejecutor compartido).
+- Regresion permanente en `TestBlackVeilBeta.ps1 -SelfTest` (checks A-D): los builders reales se ejecutan a traves de cmd.exe real contra .bat sinteticos en rutas con espacios que reenvian `%*` a un eco Python; se comparan numero/orden/valor exactos. El check D usa la forma antigua defectuosa como control negativo (debe ser detectada como fusion).
+- Puerta de frescura del target Editor antes de cocinar (`Test-BVEditorTargetFresh`): si los binarios del Editor van por detras de las fuentes (p. ej. tras los cambios C++ de la Session 004), se compila `BlackVeilEditor` antes del cook; con `-PackageOnly` se falla con instrucciones en vez de cocinar con modulos stale.
+- Diagnostico beta: categoria `PROJECT_ARGUMENT_MALFORMED` (con `Stage/Cause/ProjectPath`) cuando un `-Project` llega con flags pegados; nuevas categorias UBT/UAT (`PROYECTO_NO_ENCONTRADO`, `COMPILACION_UBT`, `ARGUMENTO_INVALIDO`, `UAT_SALIDA_DISTINTA_DE_CERO`).
+
 ## [Sin publicar] — HOTFIX 014 (2026-12-21): correccion final del ejecutor de procesos (test 13)
 
 Motivo: en el PC del propietario, `TestProcessRunner.ps1` completo daba 19/20 (fallaba el test 13 de round-trip de argumentos) y `RunBlackVeil.ps1 -SelfTest` salia con 22 sin mostrar que prueba fallaba.

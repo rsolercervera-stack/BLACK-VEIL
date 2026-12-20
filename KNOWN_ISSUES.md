@@ -116,3 +116,31 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
 - **Prevencion:** test 13 reescrito con round-trip estricto por fichero JSON
   UTF-8 (34 casos + fase .bat sintetica), CI ejecuta la suite completa en
   Windows con Python 3.14, y la consola muestra `[NN/20] ... PASS/FAIL`.
+
+### [RESUELTO EN HOTFIX 015] Build.bat recibia -Project con los flags pegados (quoting cmd.exe /c)
+
+- **Sintoma (primera build real, PC del propietario):** fase 06 del builder
+  beta, exit 6 en 0.6 s: UnrealBuildTool `Unable to find project
+  'C:\GameDev\BlackVeil\BlackVeil.uproject -WaitMutex -NoHotReload
+  -MaxParallelActions=3'`. El .uproject existe; el fallo es de delimitacion.
+- **Causa raiz:** sin `/s`, `cmd.exe /c` borra la primera y la **ultima**
+  comillas de la orden si esta empieza con comillas. Nuestra cadena manual
+  no cerraba comillas exteriores, y la ultima comilla disponible era la que
+  cierra `-Project=<ruta>`: cmd la eliminaba y el valor de `-Project`
+  absorbía el resto de flags. El mismo defecto latente afectaba a
+  BuildEditor/BuildGame/PackageWindows/Setup (forma identica).
+- **Por que no lo vio el HOTFIX 014:** su fase .bat terminaba en un argumento
+  entrecomillado; quedarse sin su comilla de cierre al final de la cola no
+  altera el valor recibido. Faltaba un flag *despues* de un argumento
+  entrecomillado para hacerlo visible.
+- **Correccion:** generador compartido `/d /s /c ""<bat>" <args>"` en el
+  modulo comun + regresion A-D en el SelfTest del empaquetador ejecutando
+  las cadenas reales contra cmd.exe real (incluido un control negativo con
+  la forma antigua). Verificado ademas por simulacion del strip de cmd y del
+  parseo CRT (viejo: 4/7 y 9/11 args fusionados; nuevo: 7/7 y 11/11).
+- **Nota de auditoria (sin cambio de codigo):** dependencias de
+  `BlackVeil.Build.cs` correctas para lo que usa el codigo nuevo (UMG,
+  Slate, SlateCore, Json, EnhancedInput...); el target de juego
+  `BlackVeil Win64 Development` es el adecuado; `BuildCookRun` con
+  `-cook -stage -pak -archive` cocina con los binarios existentes, por lo
+  que el builder ahora garantiza antes el target Editor actualizado.
