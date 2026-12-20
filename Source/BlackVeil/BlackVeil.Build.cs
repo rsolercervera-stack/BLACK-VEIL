@@ -22,9 +22,11 @@ public class BlackVeil : ModuleRules
 			"PhysicsCore"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[]
-		{
-			"AnimGraph"
-		});
+		// NOTE (Session 004 packaging audit): "AnimGraph" was removed here.
+		// AnimGraph is an EDITOR-ONLY module and cannot be linked by the
+		// BlackVeil (Game) target, so it made the standalone build fail at
+		// module-load time. No runtime source uses AnimGraph/AnimNode types:
+		// UBVCharacterAnimInstance derives from UAnimInstance (Engine module,
+		// runtime-safe). Keep this list free of editor-only modules.
 	}
 }
