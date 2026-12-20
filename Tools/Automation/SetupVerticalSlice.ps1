@@ -749,7 +749,8 @@ $recBuild = Invoke-BVStage $STAGES[7] {
     $buildLog = New-BVRunLog "08-build-editor"
     $cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
     # cmd.exe /c exige la forma ""ruta con espacios\Build.bat" args" (comillas exteriores).
-    $rawBuildArgs = '/c ""' + $buildBat + '" BlackVeilEditor Win64 Development "-Project=' + $uproject + '" -WaitMutex -NoHotReload -MaxParallelActions=3'
+    # HOTFIX 015: delimitacion cmd.exe centralizada (ver Get-BVCmdBatchRawArguments).
+    $rawBuildArgs = Get-BVCmdBatchRawArguments -BatchPath $buildBat -Arguments @("BlackVeilEditor", "Win64", "Development", ("-Project=" + $uproject), "-WaitMutex", "-NoHotReload", "-MaxParallelActions=3")
     $res = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $rawBuildArgs `
         -StdoutLogFile $buildLog -StderrLogFile ((Get-BVLogStem -LogFile $buildLog) + ".stderr.log") `
         -Label "Compilacion BlackVeilEditor" -WorkingDirectory $root -TimeoutSeconds 1800

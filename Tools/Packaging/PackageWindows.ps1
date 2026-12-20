@@ -52,7 +52,8 @@ $logFile = Join-Path $logsDir ("package-windows-{0}.log" -f $Configuration.ToLow
 Write-Host "Empaquetando BLACK VEIL ($Configuration) para Win64..."
 Write-Host "Destino: $archiveDir"
 $cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
-$rawArgs = '/c ""' + $runUat + '" BuildCookRun "-project=' + $uproject + '" -platform=Win64 "-clientconfig=' + $Configuration + '" -build -cook -stage -pak -archive "-archivedirectory=' + $archiveDir + '" -unattended -nopause'
+# HOTFIX 015: delimitacion cmd.exe centralizada (ver Get-BVCmdBatchRawArguments).
+$rawArgs = Get-BVCmdBatchRawArguments -BatchPath $runUat -Arguments @("BuildCookRun", ("-project=" + $uproject), "-platform=Win64", ("-clientconfig=" + $Configuration), "-build", "-cook", "-stage", "-pak", "-archive", ("-archivedirectory=" + $archiveDir), "-unattended", "-nopause")
 $res = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $rawArgs `
     -StdoutLogFile $logFile -StderrLogFile ((Get-BVLogStem -LogFile $logFile) + ".stderr.log") `
     -Label "RunUAT BuildCookRun" -WorkingDirectory $repoRoot -TimeoutSeconds 7200

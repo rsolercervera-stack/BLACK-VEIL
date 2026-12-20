@@ -109,6 +109,123 @@ function Format-BVProcessArgument {
     return $sb.ToString()
 }
 
+function Get-BVCmdBatchRawArguments {
+    # Builds the RawArguments string for invoking a .bat through cmd.exe:
+    #   /d /s /c ""<batch>" <args...>"
+    # HOTFIX 015: without /s, cmd.exe /c REMOVES the first and last quote
+    # characters of a command that starts with a quote. The old manual form
+    # '/c ""<bat>" ... "-Project=<path>" -WaitMutex ...' had no closing
+    # outer quote, so the last quote in the string (the one closing
+    # -Project) was eaten and -Project swallowed every following flag
+    # (owner PC: UBT "Unable to find project '<path>.uproject -WaitMutex
+    # -NoHotReload -MaxParallelActions=3'"). /s disables that stripping and
+    # the trailing outer quote completes the idiom, so the batch receives
+    # each argument separately (the final executable still parses %* with
+    # normal CRT quoting; cmd.exe itself never interprets backslashes).
+    param(
+        [Parameter(Mandatory = $true)][string]$BatchPath,
+        [string[]]$Arguments = @()
+    )
+    $tail = ""
+    if ($Arguments -and $Arguments.Count -gt 0) {
+        $quoted = @($Arguments | ForEach-Object { Format-BVProcessArgument -Argument ([string]$_) })
+        $tail = " " + ($quoted -join " ")
+    }
+    return '/d /s /c ""' + $BatchPath + '"' + $tail + '"'
+}
+
+function Get-BVBuildBatRawArguments {
+    # Production Build.bat invocation. Used by BuildBlackVeilBeta (game and
+    # editor targets) and exercised verbatim by TestBlackVeilBeta -SelfTest
+    # through real cmd.exe (HOTFIX 015) so test and production cannot drift.
+    param(
+        [Parameter(Mandatory = $true)][string]$EngineRoot,
+        [Parameter(Mandatory = $true)][string]$TargetName,
+        [Parameter(Mandatory = $true)][string]$Configuration,
+        [Parameter(Mandatory = $true)][string]$ProjectPath,
+        [string[]]$AdditionalArguments = @()
+    )
+    $batchPath = Join-Path $EngineRoot "Engine\Build\BatchFiles\Build.bat"
+    $batArguments = @($TargetName, "Win64", $Configuration, ("-Project=" + $ProjectPath))
+    if ($AdditionalArguments -and $AdditionalArguments.Count -gt 0) { $batArguments += $AdditionalArguments }
+    return Get-BVCmdBatchRawArguments -BatchPath $batchPath -Arguments $batArguments
+}
+
+function Get-BVRunUatCookRawArguments {
+    # Production RunUAT BuildCookRun invocation (beta builder + SelfTest).
+    param(
+        [Parameter(Mandatory = $true)][string]$EngineRoot,
+        [Parameter(Mandatory = $true)][string]$ProjectPath,
+        [Parameter(Mandatory = $true)][string]$Configuration,
+        [Parameter(Mandatory = $true)][string]$ArchiveDirectory
+    )
+    $batchPath = Join-Path $EngineRoot "Engine\Build\BatchFiles\RunUAT.bat"
+    $uatArguments = @(
+        "BuildCookRun",
+        ("-project=" + $ProjectPath),
+        "-platform=Win64",
+        ("-clientconfig=" + $Configuration),
+        "-cook", "-stage", "-pak", "-archive",
+        ("-archivedirectory=" + $ArchiveDirectory),
+        "-unattended", "-nopause"
+    )
+    return Get-BVCmdBatchRawArguments -BatchPath $batchPath -Arguments $uatArguments
+}
+
+function Test-BVEditorTargetFresh {
+    # True when the Editor-target binaries are at least as new as the newest
+    # C++/rules source, so cooking cannot silently use stale pre-change
+    # modules (HOTFIX 015 section 8). Returns one structured object.
+    param([string]$ProjectRoot = "")
+    $root = Get-BVProjectRoot -Requested $ProjectRoot
+    $markers = @(
+        (Join-Path $root "Binaries\Win64\BlackVeilEditor.target"),
+        (Join-Path $root "Binaries\Win64\UnrealEditor-BlackVeilEditor.dll"),
+        (Join-Path $root "Binaries\Win64\UnrealEditor-BlackVeil.dll")
+    )
+    $markerTimes = @()
+    foreach ($markerPath in $markers) {
+        if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
+            $markerTimes += (Get-Item -LiteralPath $markerPath).LastWriteTimeUtc
+        }
+    }
+    $sourceRoot = Join-Path $root "Source"
+    $newestSource = $null
+    $newestSourcePath = ""
+    if (Test-Path -LiteralPath $sourceRoot) {
+        $newest = Get-ChildItem -LiteralPath $sourceRoot -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in @(".cpp", ".h", ".cs") } |
+            Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        if ($newest) { $newestSource = $newest.LastWriteTimeUtc; $newestSourcePath = $newest.FullName }
+    }
+    $fresh = $false
+    $reason = ""
+    $oldestMarkerText = ""
+    if ($markerTimes.Count -eq 0) {
+        $reason = "sin binarios del target Editor (falta compilar BlackVeilEditor)"
+    } else {
+        $oldestMarker = ($markerTimes | Sort-Object | Select-Object -First 1)
+        $oldestMarkerText = $oldestMarker.ToString("yyyy-MM-ddTHH:mm:ssZ")
+        if ($null -eq $newestSource) {
+            $fresh = $true
+            $reason = "sin fuentes C++/rules en Source (se asume fresco)"
+        } elseif ($newestSource -le $oldestMarker) {
+            $fresh = $true
+            $reason = "target Editor al dia"
+        } else {
+            $reason = ("fuente mas reciente ({0}) posterior a los binarios del Editor" -f $newestSourcePath)
+        }
+    }
+    $newestText = ""
+    if ($null -ne $newestSource) { $newestText = $newestSource.ToString("yyyy-MM-ddTHH:mm:ssZ") }
+    return [PSCustomObject]@{
+        Fresh = [bool]$fresh
+        Reason = $reason
+        NewestSourceUtc = $newestText
+        OldestMarkerUtc = $oldestMarkerText
+    }
+}
+
 function Read-BVNewTailLines {
     <# Reads only bytes appended since last call (UTF-8, partial-line safe).
        Returns complete new lines, optionally filtered. Internal helper. #>
@@ -1182,7 +1299,8 @@ function Get-BVGitInfo {
 
 Export-ModuleMember -Function Get-BVProjectRoot, Get-BVEngineVersion, Find-BVEngineRoot, `
     Test-BVEditorRunning, Get-BVFreeGB, Get-BVAssetCacheDir, Get-BVLogStem, `
-    Format-BVProcessArgument, Invoke-BVExternalProcess, Test-BVProcessSucceeded, `
+    Format-BVProcessArgument, Get-BVCmdBatchRawArguments, Get-BVBuildBatRawArguments, `
+    Get-BVRunUatCookRawArguments, Test-BVEditorTargetFresh, Invoke-BVExternalProcess, Test-BVProcessSucceeded, `
     Format-BVProcessOutcome, Read-BVNewTailLines, Get-BVFileSha256, `
     Get-BVFingerprint, Read-BVStageState, Save-BVStageState, Find-BVPython, `
     Invoke-BVPythonScript, Invoke-BVEditorPython, New-BVPhaseRecord, Invoke-BVPhase, `

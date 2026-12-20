@@ -44,7 +44,8 @@ $logFile = Join-Path $logsDir "build-editor.log"
 Write-Host "Compilando BlackVeilEditor Win64 $Configuration ..."
 Write-Host "Log: $logFile"
 $cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
-$rawArgs = '/c ""' + $buildBat + '" BlackVeilEditor Win64 ' + $Configuration + ' "-Project=' + $uproject + '" -WaitMutex -NoHotReload'
+# HOTFIX 015: delimitacion cmd.exe centralizada (ver Get-BVCmdBatchRawArguments).
+$rawArgs = Get-BVCmdBatchRawArguments -BatchPath $buildBat -Arguments @("BlackVeilEditor", "Win64", $Configuration, ("-Project=" + $uproject), "-WaitMutex", "-NoHotReload")
 $res = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $rawArgs `
     -StdoutLogFile $logFile -StderrLogFile ((Get-BVLogStem -LogFile $logFile) + ".stderr.log") `
     -Label "Compilacion BlackVeilEditor" -WorkingDirectory $repoRoot -TimeoutSeconds 3600

@@ -45,7 +45,8 @@ $logFile = Join-Path $logsDir ("build-game-{0}.log" -f $Configuration.ToLowerInv
 Write-Host "Compilando BlackVeil Win64 $Configuration ..."
 Write-Host "Log: $logFile"
 $cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
-$rawArgs = '/c ""' + $buildBat + '" BlackVeil Win64 ' + $Configuration + ' "-Project=' + $uproject + '" -WaitMutex -NoHotReload'
+# HOTFIX 015: delimitacion cmd.exe centralizada (ver Get-BVCmdBatchRawArguments).
+$rawArgs = Get-BVCmdBatchRawArguments -BatchPath $buildBat -Arguments @("BlackVeil", "Win64", $Configuration, ("-Project=" + $uproject), "-WaitMutex", "-NoHotReload")
 $res = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $rawArgs `
     -StdoutLogFile $logFile -StderrLogFile ((Get-BVLogStem -LogFile $logFile) + ".stderr.log") `
     -Label "Compilacion BlackVeil (juego)" -WorkingDirectory $repoRoot -TimeoutSeconds 3600

@@ -3,6 +3,8 @@
 param([string]$EngineRoot = "")
 $ErrorActionPreference = "Stop"
 
+Import-Module (Join-Path $PSScriptRoot "..\Automation\BVVerticalSlice.Common.psm1") -Force
+
 $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $uproject = Join-Path $repoRoot "BlackVeil.uproject"
 if (-not (Test-Path $uproject)) { throw "No se encuentra BlackVeil.uproject en $repoRoot" }
@@ -35,12 +37,18 @@ if (-not $engine) {
 }
 $buildBat = Join-Path $engine "Engine\Build\BatchFiles\Build.bat"
 Write-Host "Generando archivos de proyecto con $buildBat ..."
-& $buildBat -projectfiles "-project=$uproject" -game -rocket -progress
-$genCode = $LASTEXITCODE
-if ($null -eq $genCode -or $genCode -ne 0) {
-    $genText = "UNAVAILABLE"
-    if ($null -ne $genCode) { $genText = [string]$genCode }
-    throw "GenerateProjectFiles termino con codigo $genText. Revisa el mensaje de UnrealBuildTool arriba."
+# HOTFIX 015: ejecutor compartido + delimitacion cmd.exe centralizada
+# (sustituye a la invocacion directa con & y $LASTEXITCODE).
+$rawArgs = Get-BVCmdBatchRawArguments -BatchPath $buildBat -Arguments @("-projectfiles", ("-project=" + $uproject), "-game", "-rocket", "-progress")
+$logsDir = Join-Path $repoRoot "Tools\Logs"
+New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
+$logFile = Join-Path $logsDir "generate-project-files.log"
+$cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
+$genRes = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $rawArgs `
+    -StdoutLogFile $logFile -StderrLogFile ((Get-BVLogStem -LogFile $logFile) + ".stderr.log") `
+    -Label "GenerateProjectFiles" -WorkingDirectory $repoRoot -TimeoutSeconds 1800
+if (-not (Test-BVProcessSucceeded -Result $genRes)) {
+    throw "GenerateProjectFiles termino con codigo $(Format-BVProcessOutcome -Result $genRes). Revisa $logFile."
 }
 Write-Host "Archivos de proyecto generados correctamente."
 exit 0
