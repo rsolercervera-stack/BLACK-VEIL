@@ -55,6 +55,11 @@ void UBVPhysicalReactionComponent::ResolveMesh()
 	{
 		const FName Root = GetRootBone();
 		bHasValidPhysicsBody = Root.IsNone() ? false : (MeshComponent->GetBodyInstance(Root) != nullptr);
+		if (!bHasValidPhysicsBody)
+		{
+			UE_LOG(LogBVPhysics, Verbose, TEXT("BV physics: %s has a skeletal mesh but no valid physics body (root bone '%s' / physics asset missing). Capsule reactions only until a skeleton with PhysicsAsset is assigned."),
+				*GetName(), *Root.ToString());
+		}
 	}
 	else
 	{

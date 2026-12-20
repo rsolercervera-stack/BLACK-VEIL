@@ -39,6 +39,12 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> FreeCameraButton;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> FireDiagnosticsButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> HudToggleButton;
+
 private:
 	bool bLayoutBuilt = false;
 	float SmoothedFrameRate = 0.0f;
@@ -61,6 +67,15 @@ private:
 
 	UFUNCTION()
 	void HandleFreeCameraClicked();
+
+	UFUNCTION()
+	void HandleResetTargetsClicked();
+
+	UFUNCTION()
+	void HandleFireDiagnosticsClicked();
+
+	UFUNCTION()
+	void HandleToggleHudClicked();
 
 	UFUNCTION()
 	void HandleCloseClicked();

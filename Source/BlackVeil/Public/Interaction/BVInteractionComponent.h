@@ -54,6 +54,7 @@ public:
 
 private:
 	TWeakObjectPtr<AActor> FocusedActor;
+	TWeakObjectPtr<AActor> HoldTargetActor;
 	FText FocusedPrompt;
 	float TraceTimerSeconds = 0.0f;
 	float HoldElapsedSeconds = 0.0f;

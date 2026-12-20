@@ -70,7 +70,9 @@ void UBVInteractionComponent::SetFocus(AActor* NewActor, const FText& Prompt)
 
 	if (bChanged)
 	{
-		if (!NewActor)
+		// Phase 020 fix: any focus change during a held interaction cancels
+		// it. Progress must never transfer to a different target.
+		if (bHoldingInteract)
 		{
 			CancelHoldInteract();
 		}
@@ -104,6 +106,7 @@ bool UBVInteractionComponent::TryBeginInteract()
 	}
 
 	bHoldingInteract = true;
+	HoldTargetActor = Target;
 	HoldElapsedSeconds = 0.0f;
 	OnInteractionProgressChanged.Broadcast(0.0f);
 	return true;
@@ -111,9 +114,12 @@ bool UBVInteractionComponent::TryBeginInteract()
 
 void UBVInteractionComponent::CompleteHoldInteract()
 {
-	AActor* Target = FocusedActor.Get();
+	// Complete ONLY the actor the hold started on (never the current focus,
+	// which may have moved to a different interactable meanwhile).
+	AActor* Target = HoldTargetActor.Get();
 	AActor* Owner = GetOwner();
 	bHoldingInteract = false;
+	HoldTargetActor = nullptr;
 	HoldElapsedSeconds = 0.0f;
 	OnInteractionProgressChanged.Broadcast(0.0f);
 	if (Target && Owner && IBVInteractableInterface::Execute_BVCanInteract(Target, Owner))
@@ -127,6 +133,7 @@ void UBVInteractionComponent::CancelHoldInteract()
 	if (bHoldingInteract)
 	{
 		bHoldingInteract = false;
+		HoldTargetActor = nullptr;
 		HoldElapsedSeconds = 0.0f;
 		OnInteractionProgressChanged.Broadcast(0.0f);
 	}
@@ -143,9 +150,9 @@ void UBVInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		UpdateFocus();
 	}
 
-	if (bHoldingInteract && FocusedActor.IsValid())
+	if (bHoldingInteract && HoldTargetActor.IsValid() && FocusedActor.Get() == HoldTargetActor.Get())
 	{
-		const float Duration = IBVInteractableInterface::Execute_BVGetInteractionDurationSeconds(FocusedActor.Get());
+		const float Duration = IBVInteractableInterface::Execute_BVGetInteractionDurationSeconds(HoldTargetActor.Get());
 		if (Duration <= 0.0f)
 		{
 			CancelHoldInteract();

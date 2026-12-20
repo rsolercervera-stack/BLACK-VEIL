@@ -3,6 +3,8 @@
 #include "Debug/BVDevActors.h"
 #include "Characters/BVTestCharacter.h"
 #include "Characters/BVCharacterBase.h"
+#include "Characters/BVPlayerCharacter.h"
+#include "Weapons/BVWeaponComponent.h"
 #include "Damage/BVLocalizedDamageComponent.h"
 #include "Physics/BVPhysicalReactionComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -129,6 +131,7 @@ void UBVDeveloperToolsSubsystem::ResetLaboratory()
 {
 #if !UE_BUILD_SHIPPING
 	ResetAllTestCharacters();
+	ResetAllTargets();
 
 	PruneInvalidEntries();
 	for (const TWeakObjectPtr<ABVResettableProp>& Entry : ResettableProps)
@@ -144,7 +147,7 @@ void UBVDeveloperToolsSubsystem::ResetLaboratory()
 	{
 		ToggleFreeCamera();
 	}
-	UE_LOG(LogBVPhysics, Log, TEXT("BV laboratory reset (characters + props + timescale)."));
+	UE_LOG(LogBVPhysics, Log, TEXT("BV laboratory reset (characters + targets + props + timescale)."));
 #endif
 }
 
@@ -269,5 +272,50 @@ FText UBVDeveloperToolsSubsystem::GetBodyDebugSummary() const
 		Character->GetPhysicalReactionComponent() ? (int32)Character->GetPhysicalReactionComponent()->GetReactionState() : -1);
 
 	return FText::FromString(Summary);
+#endif
+}
+
+void UBVDeveloperToolsSubsystem::RegisterTrainingTarget(ABVTrainingTarget* Target)
+{
+#if !UE_BUILD_SHIPPING
+	if (Target && !TrainingTargets.Contains(Target))
+	{
+		TrainingTargets.Add(Target);
+	}
+#endif
+}
+
+void UBVDeveloperToolsSubsystem::ResetAllTargets()
+{
+#if !UE_BUILD_SHIPPING
+	int32 ResetCount = 0;
+	for (int32 Index = TrainingTargets.Num() - 1; Index >= 0; --Index)
+	{
+		if (ABVTrainingTarget* Target = TrainingTargets[Index].Get())
+		{
+			Target->ResetTarget();
+			++ResetCount;
+		}
+		else
+		{
+			TrainingTargets.RemoveAtSwap(Index);
+		}
+	}
+	UE_LOG(LogBVPhysics, Log, TEXT("BV training targets reset: %d"), ResetCount);
+#endif
+}
+
+void UBVDeveloperToolsSubsystem::SetFireDiagnosticsEnabled(bool bEnabled)
+{
+#if !UE_BUILD_SHIPPING
+	bFireDiagnosticsEnabled = bEnabled;
+	if (ABVPlayerCharacter* Player = Cast<ABVPlayerCharacter>(GetPlayerCharacterCached()))
+	{
+		if (UBVWeaponComponent* Weapons = Player->GetWeaponComponent())
+		{
+			Weapons->SetFireDiagnosticsEnabled(bEnabled);
+		}
+	}
+	UE_LOG(LogBVPhysics, Log, TEXT("BV fire diagnostics %s (DevTools)."), bEnabled ? TEXT("ON") : TEXT("OFF"));
 #endif
 }

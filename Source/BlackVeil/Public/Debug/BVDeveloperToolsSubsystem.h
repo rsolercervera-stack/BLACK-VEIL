@@ -7,6 +7,7 @@
 class ABVResettableProp;
 class ABVTestCharacter;
 class ABVCharacterBase;
+class ABVTrainingTarget;
 
 /**
  * Development-only laboratory controls (F1 menu + exec commands).
@@ -38,6 +39,19 @@ public:
 	void RegisterTestCharacter(ABVTestCharacter* Character);
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Dev|Lab")
+	void RegisterTrainingTarget(ABVTrainingTarget* Target);
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Dev|Lab")
+	void ResetAllTargets();
+
+	/** Enables the weapon component's per-shot diagnostics on the player pawn. */
+	UFUNCTION(BlueprintCallable, Category = "BV|Dev|Lab")
+	void SetFireDiagnosticsEnabled(bool bEnabled);
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Dev|Lab")
+	bool IsFireDiagnosticsEnabled() const { return bFireDiagnosticsEnabled; }
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Dev|Lab")
 	ABVTestCharacter* GetLastTestCharacter() const { return LastTestCharacter.Get(); }
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Dev|Lab")
@@ -64,6 +78,8 @@ public:
 private:
 	TArray<TWeakObjectPtr<ABVResettableProp>> ResettableProps;
 	TArray<TWeakObjectPtr<ABVTestCharacter>> TestCharacters;
+	TArray<TWeakObjectPtr<ABVTrainingTarget>> TrainingTargets;
+	bool bFireDiagnosticsEnabled = false;
 	TWeakObjectPtr<ABVTestCharacter> LastTestCharacter;
 	TWeakObjectPtr<ABVCharacterBase> CachedPlayerCharacter;
 

@@ -3,6 +3,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Engine/World.h"
+#include "CollisionShape.h"
 
 ABVInteractableActor::ABVInteractableActor()
 {
@@ -98,6 +100,34 @@ void ABVDoorActor::Tick(float DeltaSeconds)
 void ABVDoorActor::BVInteract_Implementation(AActor* Interactor)
 {
 	(void)Interactor;
+
+	// Phase 020: never swing into an obstacle. Probe the swung panel volume
+	// (box at the open position) before opening; closing is always allowed.
+	if (!bIsOpen)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			const FRotator OpenRotation(0.0f, OpenAngleDegrees, 0.0f);
+			const FVector OpenDirection = OpenRotation.RotateVector(GetActorForwardVector());
+			const FVector ProbeCenter = GetActorLocation()
+				+ OpenDirection * (DoorWidthCentimeters * 0.5f)
+				+ FVector(0.0f, 0.0f, DoorHeightCentimeters * 0.5f);
+			FCollisionShape ProbeShape;
+			ProbeShape.SetBox(FVector(DoorWidthCentimeters * 0.5f, 10.0f, DoorHeightCentimeters * 0.5f));
+			FCollisionQueryParams ProbeParams(SCENE_QUERY_STAT(BVDoorSwing), false);
+			ProbeParams.AddIgnoredActor(this);
+			if (Interactor)
+			{
+				ProbeParams.AddIgnoredActor(Interactor);
+			}
+			if (World->OverlapBlockingTestByChannel(ProbeCenter, FQuat(OpenRotation), ECC_Visibility, ProbeShape, ProbeParams))
+			{
+				UE_LOG(LogBVInteraction, Log, TEXT("BV door %s refused to open: swing path obstructed."), *GetName());
+				return;
+			}
+		}
+	}
+
 	bHasBeenUsed = true;
 	SetOpenState(!bIsOpen, false);
 	UE_LOG(LogBVInteraction, Log, TEXT("BV door %s -> %s"), *GetName(), bIsOpen ? TEXT("open") : TEXT("closed"));

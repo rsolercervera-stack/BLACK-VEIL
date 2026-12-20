@@ -94,7 +94,7 @@ void UBVDeveloperMenuWidget::BuildLayout()
 			CanvasSlot->SetAnchors(FAnchors(0.5f, 0.5f, 0.5f, 0.5f));
 			CanvasSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 			CanvasSlot->SetPosition(FVector2D::ZeroVector);
-			CanvasSlot->SetSize(FVector2D(600.0f, 700.0f));
+			CanvasSlot->SetSize(FVector2D(600.0f, 800.0f));
 			CanvasSlot->SetAutoSize(false);
 		}
 	}
@@ -123,8 +123,11 @@ void UBVDeveloperMenuWidget::BuildLayout()
 	const FButtonSpec Buttons[] = {
 		{ TEXT("Crear personaje de prueba") },
 		{ TEXT("Reiniciar personajes de prueba") },
+		{ TEXT("Reiniciar blancos de entrenamiento") },
 		{ TEXT("Reiniciar laboratorio") },
 		{ TEXT("Reiniciar estado corporal del jugador") },
+		{ TEXT("Diagnostico de disparo: OFF") },
+		{ TEXT("HUD: visible") },
 		{ TEXT("Camara lenta: 1.00x") },
 		{ TEXT("Camara libre: OFF") },
 		{ TEXT("Cerrar (F1)") }
@@ -140,20 +143,31 @@ void UBVDeveloperMenuWidget::BuildLayout()
 		{
 		case 0: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleSpawnClicked); break;
 		case 1: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleResetCharactersClicked); break;
-		case 2: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleResetLabClicked); break;
-		case 3: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleResetPlayerBodyClicked); break;
-		case 4: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleSlowMotionClicked); break;
-		case 5: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleFreeCameraClicked); break;
-		case 6: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleCloseClicked); break;
+		case 2: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleResetTargetsClicked); break;
+		case 3: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleResetLabClicked); break;
+		case 4: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleResetPlayerBodyClicked); break;
+		case 5: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleFireDiagnosticsClicked); break;
+		case 6: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleToggleHudClicked); break;
+		case 7: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleSlowMotionClicked); break;
+		case 8: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleFreeCameraClicked); break;
+		case 9: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleCloseClicked); break;
 		default: break;
 		}
 		AddBoxPadding(Button, 8.0f);
 
-		if (Index == 4)
+		if (Index == 5)
+		{
+			FireDiagnosticsButton = Button;
+		}
+		else if (Index == 6)
+		{
+			HudToggleButton = Button;
+		}
+		else if (Index == 7)
 		{
 			SlowMotionButton = Button;
 		}
-		else if (Index == 5)
+		else if (Index == 8)
 		{
 			FreeCameraButton = Button;
 		}
@@ -189,6 +203,17 @@ void UBVDeveloperMenuWidget::UpdateButtonLabels()
 	{
 		const bool bOn = Tools && Tools->IsFreeCameraOn();
 		SetButtonLabel(FreeCameraButton, FText::FromString(bOn ? TEXT("Camara libre: ON") : TEXT("Camara libre: OFF")));
+	}
+	if (FireDiagnosticsButton)
+	{
+		const bool bDiagOn = Tools && Tools->IsFireDiagnosticsEnabled();
+		SetButtonLabel(FireDiagnosticsButton, FText::FromString(bDiagOn ? TEXT("Diagnostico de disparo: ON") : TEXT("Diagnostico de disparo: OFF")));
+	}
+	if (HudToggleButton)
+	{
+		ABVPlayerController* PlayerController = Cast<ABVPlayerController>(GetOwningPlayer());
+		const bool bHudOn = !PlayerController || PlayerController->IsHudVisible();
+		SetButtonLabel(HudToggleButton, FText::FromString(bHudOn ? TEXT("HUD: visible") : TEXT("HUD: oculto")));
 	}
 }
 
@@ -303,4 +328,31 @@ void UBVDeveloperMenuWidget::HandleCloseClicked()
 	{
 		PlayerController->SetDeveloperMenuVisible(false);
 	}
+}
+
+void UBVDeveloperMenuWidget::HandleResetTargetsClicked()
+{
+	if (UBVDeveloperToolsSubsystem* Tools = GetDevTools(this))
+	{
+		Tools->ResetAllTargets();
+	}
+	RefreshAll();
+}
+
+void UBVDeveloperMenuWidget::HandleFireDiagnosticsClicked()
+{
+	if (UBVDeveloperToolsSubsystem* Tools = GetDevTools(this))
+	{
+		Tools->SetFireDiagnosticsEnabled(!Tools->IsFireDiagnosticsEnabled());
+	}
+	RefreshAll();
+}
+
+void UBVDeveloperMenuWidget::HandleToggleHudClicked()
+{
+	if (ABVPlayerController* PlayerController = Cast<ABVPlayerController>(GetOwningPlayer()))
+	{
+		PlayerController->SetHudVisible(!PlayerController->IsHudVisible());
+	}
+	RefreshAll();
 }
