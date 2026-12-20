@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Components/CheckBox.h" // ECheckBoxState in handler declarations (HOTFIX 016)
+#include "Components/ComboBoxString.h" // ESelectInfo::Type in handler declarations (HOTFIX 016)
 #include "Settings/BVGameSettings.h"
 #include "BVSettingsWidget.generated.h"
 

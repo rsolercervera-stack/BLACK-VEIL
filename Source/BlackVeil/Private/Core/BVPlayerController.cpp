@@ -18,6 +18,8 @@
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
 #include "HAL/FileManager.h"
+#include "Engine/World.h"
+#include "HAL/PlatformMisc.h"
 
 ABVPlayerController::ABVPlayerController()
 {
@@ -279,7 +281,10 @@ bool ABVPlayerController::ShouldSkipFrontEnd() const
 	{
 		return true; // automation / CI editor runs must not pop menus
 	}
-	if (!GetWorld() || !GEngine || !GEngine->GameViewportClient)
+	// HOTFIX 016: UEngine has no GameViewportClient member in UE 5.4.4;
+	// the world-owned viewport client is the correct source (null-safe in
+	// PIE, standalone, map travel and NullRHI contexts).
+	if (!GetWorld() || !GetWorld()->GetGameViewport())
 	{
 		return true;
 	}
@@ -476,7 +481,10 @@ void ABVPlayerController::RequestReturnToMainMenu()
 void ABVPlayerController::QuitToDesktop()
 {
 	UE_LOG(LogBlackVeil, Log, TEXT("BLACK VEIL quit requested by player."));
-	UKismetSystemLibrary::QuitGame(this, this, EQuitPrivilege::Silent);
+	// User-requested quit (menu/pause). HOTFIX 016: UE 5.4.4 has no
+	// EQuitPrivilege::Silent; the real signature is
+	// QuitGame(WorldContext, SpecificPlayer, EQuitPreference, bool).
+	UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -506,8 +514,10 @@ void ABVPlayerController::SmokePoll()
 		SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("MenuSkippedInSmoke"), true, TEXT("-BVSmokeTest activo")));
 	}
 
-	APawn* Pawn = GetPawn();
-	if (!Pawn)
+	// HOTFIX 016: ControlledPawn (a local named Pawn would shadow
+	// AController::Pawn -> error C4458).
+	APawn* ControlledPawn = GetPawn();
+	if (!ControlledPawn)
 	{
 		if (SmokePollCount >= 25)
 		{
@@ -517,11 +527,11 @@ void ABVPlayerController::SmokePoll()
 		return;
 	}
 
-	SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("PlayerSpawned"), true, Pawn->GetName()));
-	UEnhancedInputComponent* EnhancedComponent = Cast<UEnhancedInputComponent>(Pawn->InputComponent);
+	SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("PlayerSpawned"), true, ControlledPawn->GetName()));
+	UEnhancedInputComponent* EnhancedComponent = Cast<UEnhancedInputComponent>(ControlledPawn->InputComponent);
 	SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("EnhancedInputInitialized"), EnhancedComponent != nullptr,
 		EnhancedComponent ? TEXT("UEnhancedInputComponent en el pawn") : TEXT("pawn sin componente Enhanced Input")));
-	ABVPlayerCharacter* PlayerCharacter = Cast<ABVPlayerCharacter>(Pawn);
+	ABVPlayerCharacter* PlayerCharacter = Cast<ABVPlayerCharacter>(ControlledPawn);
 	SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("WeaponsInitialized"),
 		PlayerCharacter && PlayerCharacter->GetWeaponComponent() != nullptr,
 		PlayerCharacter ? TEXT("componente de armas presente") : TEXT("pawn no es ABVPlayerCharacter")));
@@ -536,7 +546,7 @@ void ABVPlayerController::SmokeFinish()
 		World->GetTimerManager().ClearTimer(SmokeTimerHandle);
 	}
 
-	SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("ControlledQuit"), true, TEXT("QuitGame programado tras escribir el informe")));
+	SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("ControlledQuit"), true, TEXT("Salida automatica programada tras escribir el informe")));
 
 	auto EscapeJson = [](FString Value)
 	{
@@ -594,5 +604,9 @@ void ABVPlayerController::SmokeFinish()
 
 void ABVPlayerController::SmokeDelayedQuit()
 {
-	UKismetSystemLibrary::QuitGame(this, this, EQuitPrivilege::Silent);
+	// Automated smoke-test exit (HOTFIX 016). The JSON report is already
+	// written and logged in SmokeFinish, so the runner reads the real
+	// verdict from it; RequestExit(false) ends the packaged process
+	// gracefully without menu-quit semantics and without any forced kill.
+	FPlatformMisc::RequestExit(false);
 }

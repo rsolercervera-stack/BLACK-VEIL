@@ -105,7 +105,7 @@ void UBVSettingsSubsystem::ApplySettingsToGameUserSettings()
 	Settings.bFullScreen = (Settings.WindowMode == 2);
 
 	UserSettings->SetScreenResolution(IntResolution);
-	EWindowMode RequestedMode = EWindowMode::Windowed;
+	EWindowMode::Type RequestedMode = EWindowMode::Windowed; // HOTFIX 016: EWindowMode is a namespace; the enum is EWindowMode::Type
 	if (Settings.WindowMode == 1)
 	{
 		RequestedMode = EWindowMode::WindowedFullscreen;

@@ -2,6 +2,7 @@
 #include "Core/BVLog.h"
 #include "Settings/BVSettingsSubsystem.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Parse.h" // FParse::Param (HOTFIX 016 IWYU)
 #include "Save/BVSaveSubsystem.h"
 
 UBVGameInstance::UBVGameInstance()

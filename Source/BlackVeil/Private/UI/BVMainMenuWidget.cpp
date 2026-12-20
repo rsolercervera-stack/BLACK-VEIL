@@ -13,7 +13,7 @@
 #include "Components/TextBlock.h"
 #include "Blueprint/WidgetTree.h"
 #include "Framework/Application/SlateApplication.h"
-#include "InputCore/Types.h"
+#include "InputCoreTypes.h" // HOTFIX 016: UE 5.4.4 public header (InputCore/Types.h does not exist)
 #include "Styling/SlateBrush.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"

@@ -31,7 +31,7 @@ enum class EBVConfirmKind : uint8
  * BLACK VEIL main menu. Built entirely in C++ (no editor assets needed), so
  * it ships in the standalone build as-is. Screen flow: JUGAR opens the
  * recommended included map, training/lab open their maps only when they are
- * really present in this build, CAMPAÑA is a visible placeholder screen,
+ * really present in this build, CAMPANA is a visible placeholder screen,
  * and SALIR always asks for confirmation.
  */
 UCLASS(Blueprintable, BlueprintType)
