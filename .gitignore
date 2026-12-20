@@ -36,3 +36,7 @@ Tools/Logs/
 *.key
 *.pem
 credentials.json
+
+# Python caches
+__pycache__/
+*.pyc
