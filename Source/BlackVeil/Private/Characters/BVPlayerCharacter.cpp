@@ -78,6 +78,7 @@ void ABVPlayerCharacter::BeginPlay()
 				WeaponComponent->OnAmmoChanged.AddDynamic(Hud, &UBVHUDWidget::SetAmmo);
 				WeaponComponent->OnWeaponEquipped.AddDynamic(Hud, &UBVHUDWidget::SetWeaponName);
 				Hud->SetAmmo(WeaponComponent->GetMagazineAmmo(), WeaponComponent->GetReserveAmmo());
+				Hud->SetWeaponName(WeaponComponent->GetCurrentWeaponId(), WeaponComponent->GetCurrentDisplayName());
 			}
 			if (InteractionComponent)
 			{

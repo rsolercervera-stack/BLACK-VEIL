@@ -102,6 +102,15 @@ void ABVPlayerController::SetDeveloperMenuVisible(bool bVisible)
 #endif
 }
 
+void ABVPlayerController::SetHudVisible(bool bVisible)
+{
+	bHudVisible = bVisible;
+	if (HudWidget)
+	{
+		HudWidget->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
 void ABVPlayerController::TogglePauseGame()
 {
 	const bool bNewPaused = !IsPaused();

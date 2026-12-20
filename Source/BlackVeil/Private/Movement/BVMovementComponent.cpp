@@ -8,6 +8,11 @@
 
 UBVMovementComponent::UBVMovementComponent()
 {
+	// Root-cause fix (Phase 012): ACharacter::Crouch refuses unless the
+	// movement component allows it. BVCharacterBase installs this class as
+	// the default subobject class, so every BV character inherits this.
+	bCanCrouch = true;
+	SetCrouchedHalfHeight(55.0f);
 	MaxWalkSpeed = 560.0f;
 	MaxWalkSpeedCrouched = 140.0f;
 	MaxFlySpeed = 600.0f;
@@ -165,7 +170,14 @@ bool UBVMovementComponent::TryEnterProne()
 	{
 		return true;
 	}
-	SetCrouchedHalfHeight(ProneCapsuleHalfHeight);
+	// Capsule half height must never drop below the effective radius:
+	// clamp prone height to radius + margin so collision stays valid.
+	float EffectiveProneHalfHeight = ProneCapsuleHalfHeight;
+	if (const UCapsuleComponent* Capsule = OwnerChar->GetCapsuleComponent())
+	{
+		EffectiveProneHalfHeight = FMath::Max(EffectiveProneHalfHeight, Capsule->GetUnscaledCapsuleRadius() + 4.0f);
+	}
+	SetCrouchedHalfHeight(EffectiveProneHalfHeight);
 	OwnerChar->Crouch(false);
 	bProne = true;
 	UE_LOG(LogBlackVeil, Verbose, TEXT("BV prone entered on %s"), *OwnerChar->GetName());

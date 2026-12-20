@@ -8,7 +8,9 @@
 #include "BVWeaponComponent.generated.h"
 
 class ABVWeaponBase;
+class ABVImpactFlashActor;
 class UBVInventoryComponent;
+class USoundBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnBVAmmoChanged, int32, MagazineAmmo, int32, ReserveAmmo);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBVWeaponStateChanged, EBVWeaponState, NewState);
@@ -17,6 +19,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBVFireModeChanged, EBVFireMode, N
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnBVSurfaceImpact, FVector, Location, FVector, Normal, EBVSurfaceType, Surface);
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBVWeaponFiredNative, FName, FVector);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnBVHitConfirmedNative, FVector);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBVWeaponDroppedNative, FName);
 
 /**
@@ -96,6 +99,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
 	FName GetCurrentWeaponId() const;
 
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
+	UBVWeaponDefinition* GetCurrentDefinition() const { return CurrentDefinition.Get(); }
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
+	FText GetCurrentDisplayName() const;
+
+	/** Spread used by the trace; drives HUD crosshair expansion. */
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
+	float GetCurrentSpreadDegrees() const;
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Diagnostics")
+	void SetFireDiagnosticsEnabled(bool bEnabled);
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Diagnostics")
+	bool IsFireDiagnosticsEnabled() const { return bFireDiagnosticsEnabled; }
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Weapon|Loadout")
 	TArray<TObjectPtr<UBVWeaponDefinition>> WeaponDefinitions;
 
@@ -104,6 +123,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Weapon")
 	EBVWeaponState WeaponState = EBVWeaponState::Unequipped;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Weapon|Diagnostics")
+	bool bFireDiagnosticsEnabled = false;
 
 	UPROPERTY(BlueprintAssignable, Category = "BV|Weapon|Events")
 	FOnBVAmmoChanged OnAmmoChanged;
@@ -122,6 +144,7 @@ public:
 
 	FOnBVWeaponFiredNative OnWeaponFiredNative;
 	FOnBVWeaponDroppedNative OnWeaponDroppedNative;
+	FOnBVHitConfirmedNative OnHitConfirmedNative;
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Weapon")
@@ -150,6 +173,8 @@ private:
 	FTimerHandle BlockedStateTimerHandle;
 
 	// Procedural sway/recoil (viewmodel only; gameplay trace is unaffected).
+	float RecoilPitchDegrees = 0.0f;
+	float RecoilPitchVelocity = 0.0f;
 	FVector RecoilOffset = FVector::ZeroVector;
 	FVector RecoilVelocity = FVector::ZeroVector;
 	FVector SwayOffset = FVector::ZeroVector;
@@ -172,8 +197,12 @@ private:
 	bool CanFireInCurrentState() const;
 	bool PerformTraceFire(const FVector& Origin, const FVector& Direction);
 	bool ExecuteFire(const FVector& Origin, const FVector& BaseDirection);
-	float GetCurrentSpreadDegrees() const;
 	EBVSurfaceType ResolveSurfaceType(const FHitResult& Hit) const;
 	void ApplyRecoil();
 	void UpdateViewmodelTransform(float DeltaTime);
+	USoundBase* ResolveSound(const TSoftObjectPtr<USoundBase>& SoftSound, const TCHAR* FallbackPath) const;
+	void SpawnImpactFlash(const FHitResult& Hit, EBVSurfaceType Surface);
+
+	TArray<TWeakObjectPtr<ABVImpactFlashActor>> ImpactFlashPool;
+	int32 NextImpactFlashIndex = 0;
 };

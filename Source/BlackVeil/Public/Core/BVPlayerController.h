@@ -32,6 +32,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BV|UI")
 	void SetDeveloperMenuVisible(bool bVisible);
 
+	UFUNCTION(BlueprintCallable, Category = "BV|UI|Dev")
+	void SetHudVisible(bool bVisible);
+
+	UFUNCTION(BlueprintCallable, Category = "BV|UI|Dev")
+	bool IsHudVisible() const { return bHudVisible; }
+
 	UFUNCTION(BlueprintCallable, Category = "BV|Dev")
 	void TogglePauseGame();
 
@@ -68,4 +74,5 @@ protected:
 	TObjectPtr<UBVDeveloperMenuWidget> DeveloperMenuWidget;
 
 	bool bDeveloperMenuOpen = false;
+	bool bHudVisible = true;
 };

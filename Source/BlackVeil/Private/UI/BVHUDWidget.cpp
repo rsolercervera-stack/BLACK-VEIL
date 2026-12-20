@@ -3,10 +3,14 @@
 #include "Core/BVLog.h"
 #include "Settings/BVSettingsSubsystem.h"
 #include "Characters/BVCharacterBase.h"
+#include "Characters/BVPlayerCharacter.h"
+#include "Movement/BVMovementComponent.h"
+#include "Weapons/BVWeaponComponent.h"
 #include "Damage/BVLocalizedDamageComponent.h"
 #include "Campaign/BVMissionSubsystem.h"
 #include "Components/TextBlock.h"
 #include "Components/ProgressBar.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Blueprint/WidgetTree.h"
@@ -17,8 +21,21 @@ void UBVHUDWidget::NativeOnInitialized()
 	BuildFallbackLayoutIfNeeded();
 }
 
+void UBVHUDWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	BuildFallbackLayoutIfNeeded();
+	// Immediate refresh: do not depend on equip broadcasts that may have
+	// fired before this widget existed or bound its delegates.
+	RefreshWeaponHud();
+}
+
 namespace
 {
+	const FLinearColor HudOffWhite(0.92f, 0.90f, 0.84f, 1.0f);
+	const FLinearColor HudAmber(1.0f, 0.62f, 0.16f, 1.0f);
+	const FLinearColor HudGreen(0.55f, 0.74f, 0.54f, 1.0f);
+
 	void ConfigureCanvasSlot(UWidget* Widget, const FAnchors& Anchors, const FVector2D& Alignment,
 		const FVector2D& Position, const FVector2D& Size)
 	{
@@ -36,16 +53,78 @@ namespace
 		}
 	}
 
-	UTextBlock* MakeHudText(UWidgetTree* Tree, UCanvasPanel* Parent, const TCHAR* Name, int32 FontSize)
+	UTextBlock* MakeHudText(UWidgetTree* Tree, UCanvasPanel* Parent, const TCHAR* Name, int32 FontSize, const FLinearColor& Color = HudOffWhite)
 	{
 		UTextBlock* Text = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(Name));
 		Parent->AddChildToCanvas(Text);
-		Text->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+		Text->SetColorAndOpacity(FSlateColor(Color));
 		FSlateFontInfo HudFont = Text->GetFont();
 		HudFont.Size = FontSize;
 		Text->SetFont(HudFont);
 		Text->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return Text;
+	}
+
+	UBorder* MakeHudBar(UWidgetTree* Tree, UCanvasPanel* Parent, const TCHAR* Name, const FLinearColor& Color,
+		const FVector2D& Position, const FVector2D& Size, float AngleDegrees)
+	{
+		UBorder* Bar = Tree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(Name));
+		Parent->AddChildToCanvas(Bar);
+		Bar->SetBrushColor(Color);
+		Bar->SetVisibility(ESlateVisibility::HitTestInvisible);
+		if (!FMath::IsNearlyZero(AngleDegrees))
+		{
+			Bar->SetRenderTransformAngle(AngleDegrees);
+		}
+		ConfigureCanvasSlot(Bar, FAnchors(0.5f, 0.5f, 0.5f, 0.5f), FVector2D(0.5f, 0.5f), Position, Size);
+		return Bar;
+	}
+
+	void SetBarPosition(UWidget* Widget, const FVector2D& Position)
+	{
+		if (Widget && Widget->Slot)
+		{
+			if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Widget->Slot))
+			{
+				CanvasSlot->SetPosition(Position);
+			}
+		}
+	}
+
+	FString FireModeToSpanish(EBVFireMode Mode)
+	{
+		switch (Mode)
+		{
+		case EBVFireMode::Safe: return TEXT("SEGURO");
+		case EBVFireMode::SemiAuto: return TEXT("SEMIAUTO");
+		case EBVFireMode::FullAuto: return TEXT("AUTOMATICO");
+		default: return TEXT("SEMIAUTO");
+		}
+	}
+
+	FString WeaponStateToSpanish(EBVWeaponState State)
+	{
+		switch (State)
+		{
+		case EBVWeaponState::Reloading: return TEXT("RECARGANDO...");
+		case EBVWeaponState::Equipping: return TEXT("EQUIPANDO...");
+		case EBVWeaponState::Inspecting: return TEXT("INSPECCION");
+		case EBVWeaponState::Blocked: return TEXT("CANON BLOQUEADO");
+		case EBVWeaponState::Unequipped: return TEXT("SIN ARMA");
+		default: return TEXT("");
+		}
+	}
+
+	FString GaitToSpanish(EBVGait Gait)
+	{
+		switch (Gait)
+		{
+		case EBVGait::Sprint: return TEXT("CORRIENDO");
+		case EBVGait::Crouch: return TEXT("AGACHADO");
+		case EBVGait::Prone: return TEXT("TUMBADO");
+		case EBVGait::ADSWalk: return TEXT("APUNTANDO EN MOVIMIENTO");
+		default: return TEXT("DE PIE");
+		}
 	}
 }
 
@@ -72,11 +151,18 @@ void UBVHUDWidget::BuildFallbackLayoutIfNeeded()
 		return;
 	}
 
-	CreatedAmmoText = MakeHudText(WidgetTree, Canvas, TEXT("BVAmmoText"), 26);
-	ConfigureCanvasSlot(CreatedAmmoText, FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FVector2D(1.0f, 1.0f), FVector2D(-28.0f, -30.0f), FVector2D(240.0f, 38.0f));
+	CreatedAmmoText = MakeHudText(WidgetTree, Canvas, TEXT("BVAmmoText"), 30);
+	ConfigureCanvasSlot(CreatedAmmoText, FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FVector2D(1.0f, 1.0f), FVector2D(-28.0f, -34.0f), FVector2D(240.0f, 40.0f));
 
-	CreatedWeaponNameText = MakeHudText(WidgetTree, Canvas, TEXT("BVWeaponNameText"), 16);
-	ConfigureCanvasSlot(CreatedWeaponNameText, FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FVector2D(1.0f, 1.0f), FVector2D(-28.0f, -68.0f), FVector2D(240.0f, 26.0f));
+	CreatedWeaponNameText = MakeHudText(WidgetTree, Canvas, TEXT("BVWeaponNameText"), 17);
+	ConfigureCanvasSlot(CreatedWeaponNameText, FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FVector2D(1.0f, 1.0f), FVector2D(-28.0f, -76.0f), FVector2D(240.0f, 26.0f));
+
+	CreatedFireModeText = MakeHudText(WidgetTree, Canvas, TEXT("BVFireModeText"), 13, HudGreen);
+	ConfigureCanvasSlot(CreatedFireModeText, FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FVector2D(1.0f, 1.0f), FVector2D(-28.0f, -100.0f), FVector2D(240.0f, 20.0f));
+
+	CreatedWeaponStateText = MakeHudText(WidgetTree, Canvas, TEXT("BVWeaponStateText"), 15, HudAmber);
+	CreatedWeaponStateText->SetVisibility(ESlateVisibility::Collapsed);
+	ConfigureCanvasSlot(CreatedWeaponStateText, FAnchors(1.0f, 1.0f, 1.0f, 1.0f), FVector2D(1.0f, 1.0f), FVector2D(-28.0f, -122.0f), FVector2D(240.0f, 22.0f));
 
 	CreatedPromptText = MakeHudText(WidgetTree, Canvas, TEXT("BVPromptText"), 20);
 	CreatedPromptText->SetJustification(ETextJustify::Center);
@@ -91,6 +177,9 @@ void UBVHUDWidget::BuildFallbackLayoutIfNeeded()
 	CreatedObjectiveText = MakeHudText(WidgetTree, Canvas, TEXT("BVObjectiveText"), 18);
 	ConfigureCanvasSlot(CreatedObjectiveText, FAnchors(0.0f, 0.0f, 0.0f, 0.0f), FVector2D(0.0f, 0.0f), FVector2D(28.0f, 24.0f), FVector2D(560.0f, 30.0f));
 
+	CreatedStanceText = MakeHudText(WidgetTree, Canvas, TEXT("BVStanceText"), 14, HudGreen);
+	ConfigureCanvasSlot(CreatedStanceText, FAnchors(0.0f, 1.0f, 0.0f, 1.0f), FVector2D(0.0f, 1.0f), FVector2D(28.0f, -56.0f), FVector2D(420.0f, 22.0f));
+
 	CreatedBodyStateText = MakeHudText(WidgetTree, Canvas, TEXT("BVBodyStateText"), 16);
 	ConfigureCanvasSlot(CreatedBodyStateText, FAnchors(0.0f, 1.0f, 0.0f, 1.0f), FVector2D(0.0f, 1.0f), FVector2D(28.0f, -30.0f), FVector2D(420.0f, 26.0f));
 
@@ -100,6 +189,38 @@ void UBVHUDWidget::BuildFallbackLayoutIfNeeded()
 	CreatedInteractionProgressBar->SetPercent(0.0f);
 	CreatedInteractionProgressBar->SetFillColorAndOpacity(FLinearColor(0.85f, 0.87f, 0.9f, 1.0f));
 	ConfigureCanvasSlot(CreatedInteractionProgressBar, FAnchors(0.5f, 0.5f, 0.5f, 0.5f), FVector2D(0.5f, 0.5f), FVector2D(0.0f, 168.0f), FVector2D(260.0f, 12.0f));
+
+	BuildCrosshairAndHitmarker(Canvas);
+}
+
+void UBVHUDWidget::BuildCrosshairAndHitmarker(UCanvasPanel* Canvas)
+{
+	if (!Canvas || CrosshairBorders.Num() > 0)
+	{
+		return;
+	}
+
+	// Order: 0=up, 1=down, 2=left, 3=right, 4=center dot.
+	CrosshairBorders.Add(MakeHudBar(WidgetTree, Canvas, TEXT("BVCrossUp"), HudOffWhite, FVector2D(0.0f, -14.0f), FVector2D(2.0f, 10.0f), 0.0f));
+	CrosshairBorders.Add(MakeHudBar(WidgetTree, Canvas, TEXT("BVCrossDown"), HudOffWhite, FVector2D(0.0f, 14.0f), FVector2D(2.0f, 10.0f), 0.0f));
+	CrosshairBorders.Add(MakeHudBar(WidgetTree, Canvas, TEXT("BVCrossLeft"), HudOffWhite, FVector2D(-14.0f, 0.0f), FVector2D(10.0f, 2.0f), 0.0f));
+	CrosshairBorders.Add(MakeHudBar(WidgetTree, Canvas, TEXT("BVCrossRight"), HudOffWhite, FVector2D(14.0f, 0.0f), FVector2D(10.0f, 2.0f), 0.0f));
+	UBorder* Dot = MakeHudBar(WidgetTree, Canvas, TEXT("BVCrossDot"), HudOffWhite, FVector2D::ZeroVector, FVector2D(2.0f, 2.0f), 0.0f);
+	CrosshairBorders.Add(Dot);
+
+	// Diagonal hitmarker ticks (amber), hidden until a confirmed hit.
+	const float Diag = 11.0f;
+	HitmarkerBorders.Add(MakeHudBar(WidgetTree, Canvas, TEXT("BVHitTL"), HudAmber, FVector2D(-Diag, -Diag), FVector2D(10.0f, 2.0f), 45.0f));
+	HitmarkerBorders.Add(MakeHudBar(WidgetTree, Canvas, TEXT("BVHitTR"), HudAmber, FVector2D(Diag, -Diag), FVector2D(10.0f, 2.0f), -45.0f));
+	HitmarkerBorders.Add(MakeHudBar(WidgetTree, Canvas, TEXT("BVHitBL"), HudAmber, FVector2D(-Diag, Diag), FVector2D(10.0f, 2.0f), -45.0f));
+	HitmarkerBorders.Add(MakeHudBar(WidgetTree, Canvas, TEXT("BVHitBR"), HudAmber, FVector2D(Diag, Diag), FVector2D(10.0f, 2.0f), 45.0f));
+	for (UBorder* Bar : HitmarkerBorders)
+	{
+		if (Bar)
+		{
+			Bar->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
 }
 
 UTextBlock* UBVHUDWidget::ResolveAmmoText() const { return AmmoText ? AmmoText.Get() : CreatedAmmoText.Get(); }
@@ -129,12 +250,32 @@ void UBVHUDWidget::SetBlockVisibility(UTextBlock* Block, bool bVisible) const
 void UBVHUDWidget::SetAmmo(int32 MagazineAmmo, int32 ReserveAmmo)
 {
 	SetTextOnBlock(ResolveAmmoText(), FText::FromString(FString::Printf(TEXT("%d  |  %d"), MagazineAmmo, ReserveAmmo)));
+	if (UTextBlock* AmmoBlock = ResolveAmmoText())
+	{
+		AmmoBlock->SetColorAndOpacity(FSlateColor(MagazineAmmo <= 0 ? HudAmber : HudOffWhite));
+	}
 }
 
 void UBVHUDWidget::SetWeaponName(FName WeaponId, FText DisplayName)
 {
 	const FString Text = DisplayName.IsEmpty() ? WeaponId.ToString() : DisplayName.ToString();
 	SetTextOnBlock(ResolveWeaponNameText(), FText::FromString(Text));
+}
+
+void UBVHUDWidget::SetFireMode(EBVFireMode Mode)
+{
+	SetTextOnBlock(CreatedFireModeText.Get(), FText::FromString(FireModeToSpanish(Mode)));
+}
+
+void UBVHUDWidget::SetWeaponState(EBVWeaponState State)
+{
+	LastShownWeaponState = State;
+	if (UTextBlock* Block = CreatedWeaponStateText.Get())
+	{
+		const FString Text = WeaponStateToSpanish(State);
+		SetTextOnBlock(Block, FText::FromString(Text));
+		Block->SetVisibility(Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
 }
 
 void UBVHUDWidget::SetInteractionPrompt(const FText& Prompt, bool bHasFocus)
@@ -182,6 +323,92 @@ void UBVHUDWidget::SetObjectiveText(const FText& Text)
 	SetTextOnBlock(ResolveObjectiveText(), Text);
 }
 
+void UBVHUDWidget::HandleHitConfirmed(FVector Location)
+{
+	(void)Location;
+	ShowHitmarker();
+}
+
+void UBVHUDWidget::ShowHitmarker()
+{
+	HitmarkerRemainingSeconds = 0.14f;
+	for (UBorder* Bar : HitmarkerBorders)
+	{
+		if (Bar)
+		{
+			Bar->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+	}
+}
+
+void UBVHUDWidget::UpdateCrosshair(float SpreadDegrees)
+{
+	if (CrosshairBorders.Num() < 5)
+	{
+		return;
+	}
+	const float Gap = FMath::Clamp(SpreadDegrees * 5.0f, 7.0f, 44.0f);
+	SetBarPosition(CrosshairBorders[0].Get(), FVector2D(0.0f, -(Gap + 5.0f)));
+	SetBarPosition(CrosshairBorders[1].Get(), FVector2D(0.0f, Gap + 5.0f));
+	SetBarPosition(CrosshairBorders[2].Get(), FVector2D(-(Gap + 5.0f), 0.0f));
+	SetBarPosition(CrosshairBorders[3].Get(), FVector2D(Gap + 5.0f, 0.0f));
+}
+
+void UBVHUDWidget::BindWeaponComponent(UBVWeaponComponent* WeaponComponent)
+{
+	if (BoundWeaponComponent.Get() == WeaponComponent)
+	{
+		return;
+	}
+	if (UBVWeaponComponent* Old = BoundWeaponComponent.Get())
+	{
+		Old->OnAmmoChanged.RemoveDynamic(this, &UBVHUDWidget::SetAmmo);
+		Old->OnWeaponEquipped.RemoveDynamic(this, &UBVHUDWidget::SetWeaponName);
+		Old->OnFireModeChanged.RemoveDynamic(this, &UBVHUDWidget::SetFireMode);
+		Old->OnWeaponStateChanged.RemoveDynamic(this, &UBVHUDWidget::SetWeaponState);
+		Old->OnHitConfirmedNative.RemoveAll(this);
+	}
+	BoundWeaponComponent = WeaponComponent;
+	if (WeaponComponent)
+	{
+		WeaponComponent->OnAmmoChanged.AddDynamic(this, &UBVHUDWidget::SetAmmo);
+		WeaponComponent->OnWeaponEquipped.AddDynamic(this, &UBVHUDWidget::SetWeaponName);
+		WeaponComponent->OnFireModeChanged.AddDynamic(this, &UBVHUDWidget::SetFireMode);
+		WeaponComponent->OnWeaponStateChanged.AddDynamic(this, &UBVHUDWidget::SetWeaponState);
+		WeaponComponent->OnHitConfirmedNative.AddUObject(this, &UBVHUDWidget::HandleHitConfirmed);
+	}
+	RefreshWeaponHud();
+}
+
+void UBVHUDWidget::RefreshWeaponHud()
+{
+	UBVWeaponComponent* WeaponComponent = BoundWeaponComponent.Get();
+	if (!WeaponComponent)
+	{
+		if (APawn* Pawn = GetOwningPlayerPawn())
+		{
+			if (ABVPlayerCharacter* Player = Cast<ABVPlayerCharacter>(Pawn))
+			{
+				BindWeaponComponent(Player->GetWeaponComponent());
+				WeaponComponent = BoundWeaponComponent.Get();
+			}
+		}
+	}
+	if (!WeaponComponent)
+	{
+		return;
+	}
+
+	SetAmmo(WeaponComponent->GetMagazineAmmo(), WeaponComponent->GetReserveAmmo());
+	if (!WeaponComponent->GetCurrentWeaponId().IsNone())
+	{
+		SetWeaponName(WeaponComponent->GetCurrentWeaponId(), WeaponComponent->GetCurrentDisplayName());
+	}
+	SetFireMode(WeaponComponent->GetCurrentFireMode());
+	SetWeaponState(WeaponComponent->GetWeaponState());
+	UpdateCrosshair(WeaponComponent->GetCurrentSpreadDegrees());
+}
+
 void UBVHUDWidget::ApplyHudMode(EBVHudMode Mode)
 {
 	const bool bFull = (Mode == EBVHudMode::Full);
@@ -192,6 +419,16 @@ void UBVHUDWidget::ApplyHudMode(EBVHudMode Mode)
 	SetBlockVisibility(ResolveWeaponNameText(), bFull);
 	SetBlockVisibility(ResolveObjectiveText(), bFull);
 	SetBlockVisibility(ResolveBodyStateText(), bFull || bMinimal);
+	SetBlockVisibility(CreatedFireModeText.Get(), bFull || bMinimal);
+	SetBlockVisibility(CreatedStanceText.Get(), bFull);
+
+	for (UBorder* Bar : CrosshairBorders)
+	{
+		if (Bar)
+		{
+			Bar->SetVisibility(bClean ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		}
+	}
 
 	if (UProgressBar* Bar = ResolveProgressBar())
 	{
@@ -210,6 +447,20 @@ void UBVHUDWidget::PollPawnState(float DeltaSeconds)
 		return;
 	}
 	PollTimerSeconds = 0.25f;
+
+	// Re-bind if the possessed pawn (or its weapon component) changed.
+	if (APawn* Pawn = GetOwningPlayerPawn())
+	{
+		if (ABVPlayerCharacter* Player = Cast<ABVPlayerCharacter>(Pawn))
+		{
+			BindWeaponComponent(Player->GetWeaponComponent());
+
+			if (UBVMovementComponent* Movement = Player->GetBVMovementComponent())
+			{
+				SetTextOnBlock(CreatedStanceText.Get(), FText::FromString(GaitToSpanish(Movement->GetCurrentGait())));
+			}
+		}
+	}
 
 	ABVCharacterBase* PlayerPawn = Cast<ABVCharacterBase>(GetOwningPlayerPawn());
 	if (PlayerPawn)
@@ -271,5 +522,21 @@ void UBVHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		}
 	}
 
+	if (HitmarkerRemainingSeconds > 0.0f)
+	{
+		HitmarkerRemainingSeconds -= InDeltaTime;
+		if (HitmarkerRemainingSeconds <= 0.0f)
+		{
+			for (UBorder* Bar : HitmarkerBorders)
+			{
+				if (Bar)
+				{
+					Bar->SetVisibility(ESlateVisibility::Collapsed);
+				}
+			}
+		}
+	}
+
+	RefreshWeaponHud();
 	PollPawnState(InDeltaTime);
 }

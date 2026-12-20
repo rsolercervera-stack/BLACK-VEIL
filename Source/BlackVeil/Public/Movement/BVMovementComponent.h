@@ -65,7 +65,7 @@ public:
 	float AimSpeedFactor = 0.55f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Movement|Prone")
-	float ProneCapsuleHalfHeight = 32.0f;
+	float ProneCapsuleHalfHeight = 46.0f; // clamped at runtime to >= capsule radius + 4
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Movement")
 	bool bWantsSprint = false;

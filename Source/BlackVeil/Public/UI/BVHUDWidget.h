@@ -7,12 +7,19 @@
 
 class UTextBlock;
 class UProgressBar;
+class UBorder;
+class UBVWeaponComponent;
 
 /**
  * Prototype HUD. Builds its own widget tree in C++ when no Blueprint layout
  * is assigned, so the lab is readable with zero art assets. If a BP_HUD
  * subclass binds the optional widgets, those are used instead.
  * There is intentionally no central health bar: body state is abstract text.
+ *
+ * Phase 014: dynamic crosshair (gap follows weapon spread), hitmarker,
+ * fire mode + weapon state + stance readouts. Values are refreshed every
+ * tick from the pawn's weapon component, so nothing depends on delegate
+ * binding order between controller, pawn and widget creation.
  */
 UCLASS(Blueprintable, BlueprintType)
 class BLACKVEIL_API UBVHUDWidget : public UUserWidget
@@ -21,6 +28,7 @@ class BLACKVEIL_API UBVHUDWidget : public UUserWidget
 
 public:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|UI")
@@ -43,6 +51,12 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BV|UI")
 	void SetObjectiveText(const FText& Text);
+
+	UFUNCTION(BlueprintCallable, Category = "BV|UI")
+	void SetFireMode(EBVFireMode Mode);
+
+	UFUNCTION(BlueprintCallable, Category = "BV|UI")
+	void SetWeaponState(EBVWeaponState State);
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> AmmoText;
@@ -87,11 +101,29 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UProgressBar> CreatedInteractionProgressBar;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> CreatedFireModeText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> CreatedWeaponStateText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> CreatedStanceText;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBorder>> CrosshairBorders;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBorder>> HitmarkerBorders;
+
 private:
 	float MessageRemainingSeconds = 0.0f;
 	float PollTimerSeconds = 0.0f;
+	float HitmarkerRemainingSeconds = 0.0f;
 	EBVHudMode LastAppliedHudMode = EBVHudMode::Full;
 	bool bHudModeInitialized = false;
+	TWeakObjectPtr<UBVWeaponComponent> BoundWeaponComponent;
+	EBVWeaponState LastShownWeaponState = EBVWeaponState::Unequipped;
 
 	UTextBlock* ResolveAmmoText() const;
 	UTextBlock* ResolveWeaponNameText() const;
@@ -102,8 +134,14 @@ private:
 	UProgressBar* ResolveProgressBar() const;
 
 	void BuildFallbackLayoutIfNeeded();
+	void BuildCrosshairAndHitmarker(UCanvasPanel* Canvas);
 	void PollPawnState(float DeltaSeconds);
+	void RefreshWeaponHud();
+	void BindWeaponComponent(UBVWeaponComponent* WeaponComponent);
 	void ApplyHudMode(EBVHudMode Mode);
+	void UpdateCrosshair(float SpreadDegrees);
+	void ShowHitmarker();
+	void HandleHitConfirmed(FVector Location);
 	void SetTextOnBlock(UTextBlock* Block, const FText& Text) const;
 	void SetBlockVisibility(UTextBlock* Block, bool bVisible) const;
 };

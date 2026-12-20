@@ -2,16 +2,27 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Core/BVTypes.h"
 #include "BVWeaponBase.generated.h"
 
 class UBVWeaponDefinition;
 class UStaticMeshComponent;
+class USceneComponent;
 class USpotLightComponent;
+class UPointLightComponent;
 
 /**
  * Visual/physical representation of one weapon. Behaviour (ammo, states,
  * traces) lives in UBVWeaponComponent; this actor only carries the mesh,
  * a muzzle point and an optional flashlight spot light.
+ *
+ * Presentation (Phase 013): when the definition has no assigned mesh yet,
+ * a procedural modular viewmodel is built from engine basic shapes with a
+ * recognisable silhouette per weapon category (receiver, barrel, magazine,
+ * grip, stock, sights, muzzle device). Assigning a real mesh to the
+ * definition hides the procedural group automatically, so final art never
+ * requires code changes. FP arms are provisional shapes attached to the
+ * procedural group and are labelled as such in documentation.
  */
 UCLASS(Blueprintable, BlueprintType)
 class BLACKVEIL_API ABVWeaponBase : public AActor
@@ -20,6 +31,8 @@ class BLACKVEIL_API ABVWeaponBase : public AActor
 
 public:
 	ABVWeaponBase();
+
+	virtual void Tick(float DeltaSeconds) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
 	void SetWeaponDefinition(UBVWeaponDefinition* Definition);
@@ -33,6 +46,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
 	FVector GetMuzzleWorldLocation() const;
 
+	/** Short muzzle flash + light pulse. Called only for accepted shots. */
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|FX")
+	void PlayMuzzleFlash();
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
+	bool IsUsingProceduralPresentation() const { return bUsingProcedural; }
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Weapon")
 	TObjectPtr<UStaticMeshComponent> WeaponMeshComponent;
 
@@ -45,6 +65,34 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Weapon")
 	TObjectPtr<UBVWeaponDefinition> WeaponDefinition;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Weapon|Presentation")
+	TObjectPtr<USceneComponent> ProceduralRoot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Weapon|FX")
+	TObjectPtr<UStaticMeshComponent> MuzzleFlashComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Weapon|FX")
+	TObjectPtr<UPointLightComponent> MuzzleFlashLight;
+
 protected:
 	virtual void BeginPlay() override;
+
+private:
+	bool bUsingProcedural = true;
+	bool bProceduralBuilt = false;
+	EBVWeaponCategory BuiltCategory = EBVWeaponCategory::Equipment;
+	float MuzzleFlashRemainingSeconds = 0.0f;
+	float MuzzleFlashDurationSeconds = 0.055f;
+
+	TArray<TObjectPtr<UStaticMeshComponent>> PolymerParts;
+	TArray<TObjectPtr<UStaticMeshComponent>> MetalParts;
+	TArray<TObjectPtr<UStaticMeshComponent>> AllPartComponents;
+
+	UStaticMeshComponent* MakePart(FName Name, UStaticMesh* Mesh, const FVector& Location,
+		const FRotator& Rotation, const FVector& Scale, bool bMetal);
+	void BuildProceduralPresentation(EBVWeaponCategory Category, FName WeaponId);
+	void BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bIsPrecision);
+	void BuildPistolSilhouette();
+	void ConfigurePresentationVisibility();
+	void ApplyPresentationMaterials();
 };

@@ -13,6 +13,8 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "Effects/BVImpactFlashActor.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 
 bool UBVWeaponComponent::HasCurrentWeapon() const
@@ -40,6 +42,14 @@ void UBVWeaponComponent::BeginPlay()
 void UBVWeaponComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearActionTimers();
+	for (TWeakObjectPtr<ABVImpactFlashActor>& Fx : ImpactFlashPool)
+	{
+		if (ABVImpactFlashActor* FxActor = Fx.Get())
+		{
+			FxActor->Destroy();
+		}
+	}
+	ImpactFlashPool.Reset();
 	if (::IsValid(CurrentWeaponActor.Get()))
 	{
 		CurrentWeaponActor->Destroy();
@@ -54,37 +64,67 @@ void UBVWeaponComponent::EnsureDefaultDefinitions()
 	{
 		return;
 	}
-	UE_LOG(LogBVWeapons, Warning, TEXT("BV weapon component has no definition assets assigned: creating transient lab definitions (VXR-4, P-17). Assign DA_ weapon assets in the editor to replace them."));
 
-	UBVWeaponDefinition* Rifle = NewObject<UBVWeaponDefinition>(this, TEXT("BV_Default_VXR4"));
-	Rifle->WeaponId = TEXT("VXR-4");
-	Rifle->DisplayName = FText::FromString(TEXT("VXR-4"));
-	Rifle->Category = EBVWeaponCategory::AssaultRifle;
-	Rifle->MagazineSize = 30;
-	Rifle->StartingReserveAmmo = 120;
-	Rifle->RoundsPerMinute = 700.0f;
-	Rifle->ReloadDurationSeconds = 1.6f;
-	Rifle->EmptyReloadDurationSeconds = 2.1f;
-	Rifle->EquipDurationSeconds = 0.35f;
-	Rifle->DefaultFireMode = EBVFireMode::FullAuto;
-	Rifle->BaseSpreadDegrees = 1.2f;
-	Rifle->NormalizedDamageIntensity = 0.55f;
-	WeaponDefinitions.Add(Rifle);
+	// Phase 012 root-cause fix: prefer the real generated DA assets so the
+	// player uses authored tuning (DA_VXR4 primary, DA_P17 secondary) even
+	// when the Blueprint loadout array is empty. Transient definitions are
+	// only a development fallback for a missing asset, never the norm.
+	UBVWeaponDefinition* RifleAsset = LoadObject<UBVWeaponDefinition>(nullptr,
+		TEXT("/Game/BlackVeil/Weapons/Definitions/DA_VXR4.DA_VXR4"));
+	UBVWeaponDefinition* PistolAsset = LoadObject<UBVWeaponDefinition>(nullptr,
+		TEXT("/Game/BlackVeil/Weapons/Definitions/DA_P17.DA_P17"));
+	if (RifleAsset)
+	{
+		WeaponDefinitions.Add(RifleAsset);
+	}
+	if (PistolAsset)
+	{
+		WeaponDefinitions.Add(PistolAsset);
+	}
+	if (WeaponDefinitions.Num() == 2)
+	{
+		UE_LOG(LogBVWeapons, Log, TEXT("BV weapon component using real DA assets: DA_VXR4 (slot 0), DA_P17 (slot 1). Assign WeaponDefinitions in the editor to customise the loadout."));
+		return;
+	}
 
-	UBVWeaponDefinition* Pistol = NewObject<UBVWeaponDefinition>(this, TEXT("BV_Default_P17"));
-	Pistol->WeaponId = TEXT("P-17");
-	Pistol->DisplayName = FText::FromString(TEXT("P-17"));
-	Pistol->Category = EBVWeaponCategory::Pistol;
-	Pistol->MagazineSize = 17;
-	Pistol->StartingReserveAmmo = 68;
-	Pistol->RoundsPerMinute = 320.0f;
-	Pistol->ReloadDurationSeconds = 1.1f;
-	Pistol->EmptyReloadDurationSeconds = 1.4f;
-	Pistol->EquipDurationSeconds = 0.25f;
-	Pistol->DefaultFireMode = EBVFireMode::SemiAuto;
-	Pistol->BaseSpreadDegrees = 2.0f;
-	Pistol->NormalizedDamageIntensity = 0.45f;
-	WeaponDefinitions.Add(Pistol);
+	UE_LOG(LogBVWeapons, Warning, TEXT("BV weapon component: DA_VXR4/DA_P17 assets not found (rifle=%s pistol=%s); creating transient lab definitions for missing slots only."),
+		RifleAsset ? TEXT("ok") : TEXT("MISSING"), PistolAsset ? TEXT("ok") : TEXT("MISSING"));
+
+	if (!RifleAsset)
+	{
+		UBVWeaponDefinition* Rifle = NewObject<UBVWeaponDefinition>(this, TEXT("BV_Default_VXR4"));
+		Rifle->WeaponId = TEXT("VXR-4");
+		Rifle->DisplayName = FText::FromString(TEXT("VXR-4"));
+		Rifle->Category = EBVWeaponCategory::AssaultRifle;
+		Rifle->MagazineSize = 30;
+		Rifle->StartingReserveAmmo = 120;
+		Rifle->RoundsPerMinute = 700.0f;
+		Rifle->ReloadDurationSeconds = 1.6f;
+		Rifle->EmptyReloadDurationSeconds = 2.1f;
+		Rifle->EquipDurationSeconds = 0.35f;
+		Rifle->DefaultFireMode = EBVFireMode::FullAuto;
+		Rifle->BaseSpreadDegrees = 1.2f;
+		Rifle->NormalizedDamageIntensity = 0.55f;
+		WeaponDefinitions.Add(Rifle);
+	}
+
+	if (!PistolAsset)
+	{
+		UBVWeaponDefinition* Pistol = NewObject<UBVWeaponDefinition>(this, TEXT("BV_Default_P17"));
+		Pistol->WeaponId = TEXT("P-17");
+		Pistol->DisplayName = FText::FromString(TEXT("P-17"));
+		Pistol->Category = EBVWeaponCategory::Pistol;
+		Pistol->MagazineSize = 17;
+		Pistol->StartingReserveAmmo = 68;
+		Pistol->RoundsPerMinute = 320.0f;
+		Pistol->ReloadDurationSeconds = 1.1f;
+		Pistol->EmptyReloadDurationSeconds = 1.4f;
+		Pistol->EquipDurationSeconds = 0.25f;
+		Pistol->DefaultFireMode = EBVFireMode::SemiAuto;
+		Pistol->BaseSpreadDegrees = 2.0f;
+		Pistol->NormalizedDamageIntensity = 0.45f;
+		WeaponDefinitions.Add(Pistol);
+	}
 }
 
 void UBVWeaponComponent::InitializeInstancesIfNeeded()
@@ -246,6 +286,8 @@ bool UBVWeaponComponent::EquipSlot(int32 SlotIndex)
 		CurrentWeaponActor->SetFlashlightEnabled(false);
 	}
 
+	RecoilPitchDegrees = 0.0f;
+	RecoilPitchVelocity = 0.0f;
 	RecoilOffset = FVector::ZeroVector;
 	RecoilVelocity = FVector::ZeroVector;
 	SwayOffset = FVector::ZeroVector;
@@ -323,8 +365,20 @@ bool UBVWeaponComponent::CanFireInCurrentState() const
 void UBVWeaponComponent::OnTriggerPressed()
 {
 	bTriggerHeld = true;
+	if (bFireDiagnosticsEnabled)
+	{
+		UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG trigger received: weapon=%s state=%d mode=%d mag=%d reserve=%d hasWeapon=%d canFire=%d"),
+			*GetCurrentWeaponId().ToString(), (int32)WeaponState, (int32)GetCurrentFireMode(),
+			GetMagazineAmmo(), GetReserveAmmo(), HasCurrentWeapon() ? 1 : 0, CanFireInCurrentState() ? 1 : 0);
+	}
 	if (!HasCurrentWeapon() || !CanFireInCurrentState())
 	{
+		if (bFireDiagnosticsEnabled)
+		{
+			UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG blocked at trigger: hasWeapon=%d state=%d (Unequipped=%d Equipping=%d Reloading=%d)."),
+				HasCurrentWeapon() ? 1 : 0, (int32)WeaponState, (int32)EBVWeaponState::Unequipped,
+				(int32)EBVWeaponState::Equipping, (int32)EBVWeaponState::Reloading);
+		}
 		return;
 	}
 	const EBVFireMode Mode = GetCurrentFireMode();
@@ -476,10 +530,14 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 	// Dry fire: explicit sound slot, no negative ammo, no state corruption.
 	if (Instance->MagazineAmmo <= 0)
 	{
-		if (USoundBase* DrySound = Definition->DryFireSound.LoadSynchronous())
+		if (USoundBase* DrySound = ResolveSound(Definition->DryFireSound, TEXT("/Game/BlackVeil/Audio/S_BV_DryFire.S_BV_DryFire")))
 		{
 			const FVector SoundLocation = ::IsValid(CurrentWeaponActor.Get()) ? CurrentWeaponActor->GetMuzzleWorldLocation() : Origin;
 			UGameplayStatics::PlaySoundAtLocation(this, DrySound, SoundLocation);
+		}
+		if (bFireDiagnosticsEnabled)
+		{
+			UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG dry fire (empty magazine): weapon=%s reserve=%d."), *Definition->WeaponId.ToString(), GetReserveAmmo());
 		}
 		SetWeaponState(EBVWeaponState::Blocked);
 		World->GetTimerManager().ClearTimer(BlockedStateTimerHandle);
@@ -493,6 +551,7 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 	FRandomStream SpreadStream(FMath::RandRange(0, MAX_int32) + ++FireEventCounter);
 	const FVector FireDirection = SpreadStream.VRandCone(BaseDirection.GetSafeNormal(), SpreadRad);
 
+	const int32 AmmoBefore = Instance->MagazineAmmo;
 	const bool bTraceConsumedAmmo = PerformTraceFire(Origin, FireDirection);
 	if (bTraceConsumedAmmo)
 	{
@@ -500,12 +559,32 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 		BroadcastAmmo();
 
 		const FVector MuzzleLocation = ::IsValid(CurrentWeaponActor.Get()) ? CurrentWeaponActor->GetMuzzleWorldLocation() : Origin;
-		if (USoundBase* FireSound = Definition->FireSound.LoadSynchronous())
+		const TCHAR* FireFallback = (Definition->Category == EBVWeaponCategory::Pistol)
+			? TEXT("/Game/BlackVeil/Audio/S_BV_PistolFire.S_BV_PistolFire")
+			: TEXT("/Game/BlackVeil/Audio/S_BV_RifleFire.S_BV_RifleFire");
+		if (USoundBase* FireSound = ResolveSound(Definition->FireSound, FireFallback))
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, FireSound, MuzzleLocation, FRotator::ZeroRotator, 1.0f, FMath::RandRange(0.95f, 1.05f));
 		}
+		else if (bFireDiagnosticsEnabled)
+		{
+			UE_LOG(LogBVWeapons, Warning, TEXT("BV FIRE-DIAG shot accepted but NO fire sound resolved (definition slot empty and fallback asset missing)."));
+		}
+		if (::IsValid(CurrentWeaponActor.Get()))
+		{
+			CurrentWeaponActor->PlayMuzzleFlash();
+		}
 		OnWeaponFiredNative.Broadcast(Definition->WeaponId, MuzzleLocation);
 		ApplyRecoil();
+		if (bFireDiagnosticsEnabled)
+		{
+			UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG shot CONFIRMED: weapon=%s ammo %d -> %d (reserve %d)."),
+				*Definition->WeaponId.ToString(), AmmoBefore, Instance->MagazineAmmo, GetReserveAmmo());
+		}
+	}
+	else if (bFireDiagnosticsEnabled)
+	{
+		UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG trace did not consume ammo (blocked by close geometry or invalid trace)."));
 	}
 
 	// PerformTraceFire may have entered the Blocked state (close geometry):
@@ -540,8 +619,17 @@ bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& 
 	FHitResult Hit;
 	const bool bHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params);
 
+	if (bFireDiagnosticsEnabled)
+	{
+		DrawDebugLine(World, Start, bHit ? Hit.ImpactPoint : End, bHit ? FColor::Yellow : FColor::Silver, false, 1.5f);
+	}
+
 	if (!bHit)
 	{
+		if (bFireDiagnosticsEnabled)
+		{
+			UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG trace miss (round spent into air)."));
+		}
 		return true; // Round spent into the air; ammo is consumed by the caller.
 	}
 
@@ -584,14 +672,30 @@ bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& 
 		HitInfo.EventId = FireEventCounter;
 		HitInfo.WeaponId = CurrentDefinition->WeaponId;
 		HitInfo.SurfaceType = Surface;
-		IBVDamageableInterface::Execute_ApplyBVHit(HitActor, HitInfo);
+		const EBVRegionState ResultingRegionState = IBVDamageableInterface::Execute_ApplyBVHit(HitActor, HitInfo);
+		OnHitConfirmedNative.Broadcast(Hit.ImpactPoint);
+		SpawnImpactFlash(Hit, Surface);
+		if (bFireDiagnosticsEnabled)
+		{
+			UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG HIT character: actor=%s component=%s bone=%s regionResult=%d intensity=%.2f"),
+				*HitActor->GetName(), Hit.GetComponent() ? *Hit.GetComponent()->GetName() : TEXT("none"),
+				*Hit.BoneName.ToString(), (int32)ResultingRegionState, HitInfo.Intensity);
+		}
 	}
 	else
 	{
 		OnSurfaceImpact.Broadcast(Hit.ImpactPoint, Hit.ImpactNormal, Surface);
-		if (USoundBase* ImpactSound = CurrentDefinition->ImpactSound.LoadSynchronous())
+		SpawnImpactFlash(Hit, Surface);
+		if (USoundBase* ImpactSound = ResolveSound(CurrentDefinition->ImpactSound, TEXT("/Game/BlackVeil/Audio/S_BV_ImpactGeneral.S_BV_ImpactGeneral")))
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, ImpactSound, Hit.ImpactPoint);
+		}
+		if (bFireDiagnosticsEnabled)
+		{
+			UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG HIT surface: actor=%s component=%s surface=%d distance=%.0fcm"),
+				HitActor ? *HitActor->GetName() : TEXT("none"),
+				Hit.GetComponent() ? *Hit.GetComponent()->GetName() : TEXT("none"),
+				(int32)Surface, Distance);
 		}
 		if (Hit.GetComponent() && Hit.GetComponent()->IsSimulatingPhysics())
 		{
@@ -632,7 +736,7 @@ bool UBVWeaponComponent::StartReload()
 	ClearActionTimers();
 	SetWeaponState(EBVWeaponState::Reloading);
 
-	if (USoundBase* ReloadSound = Definition->ReloadSound.LoadSynchronous())
+	if (USoundBase* ReloadSound = ResolveSound(Definition->ReloadSound, TEXT("/Game/BlackVeil/Audio/S_BV_WeaponReload.S_BV_WeaponReload")))
 	{
 		const FVector SoundLocation = ::IsValid(CurrentWeaponActor.Get()) ? CurrentWeaponActor->GetMuzzleWorldLocation() : GetOwner()->GetActorLocation();
 		UGameplayStatics::PlaySoundAtLocation(this, ReloadSound, SoundLocation);
@@ -824,6 +928,7 @@ void UBVWeaponComponent::ApplyRecoil()
 	}
 	RecoilVelocity.X -= CurrentDefinition->VisualRecoilBackCentimeters * 14.0f;
 	RecoilOffset.X -= CurrentDefinition->VisualRecoilBackCentimeters * 0.35f;
+	RecoilPitchVelocity += CurrentDefinition->VisualRecoilPitchDegrees * 26.0f;
 }
 
 void UBVWeaponComponent::UpdateViewmodelTransform(float DeltaTime)
@@ -837,6 +942,9 @@ void UBVWeaponComponent::UpdateViewmodelTransform(float DeltaTime)
 	RecoilVelocity += (-RecoilOffset * 140.0f - RecoilVelocity * 16.0f) * DeltaTime;
 	RecoilOffset += RecoilVelocity * DeltaTime;
 	RecoilOffset = RecoilOffset.GetClampedToMaxSize(6.0f);
+	RecoilPitchVelocity += (-RecoilPitchDegrees * 150.0f - RecoilPitchVelocity * 15.0f) * DeltaTime;
+	RecoilPitchDegrees += RecoilPitchVelocity * DeltaTime;
+	RecoilPitchDegrees = FMath::Clamp(RecoilPitchDegrees, -4.0f, 6.0f);
 
 	// Look-delta sway (visual only).
 	APawn* OwnerPawn = Cast<APawn>(GetOwner());
@@ -860,7 +968,7 @@ void UBVWeaponComponent::UpdateViewmodelTransform(float DeltaTime)
 
 	UBVWeaponDefinition* Definition = CurrentDefinition.Get();
 	CurrentWeaponActor->SetActorRelativeLocation(Definition->ViewmodelLocation + RecoilOffset + SwayOffset);
-	CurrentWeaponActor->SetActorRelativeRotation(Definition->ViewmodelRotation + FRotator(SwayOffset.Z * 1.5f, SwayOffset.Y * 1.5f, 0.0f));
+	CurrentWeaponActor->SetActorRelativeRotation(Definition->ViewmodelRotation + FRotator(SwayOffset.Z * 1.5f + RecoilPitchDegrees, SwayOffset.Y * 1.5f, 0.0f));
 }
 
 void UBVWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -889,5 +997,60 @@ void UBVWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 			}
 			ExecuteFire(Origin, Direction);
 		}
+	}
+}
+
+FText UBVWeaponComponent::GetCurrentDisplayName() const
+{
+	return CurrentDefinition.IsValid() ? CurrentDefinition->DisplayName : FText::GetEmpty();
+}
+
+void UBVWeaponComponent::SetFireDiagnosticsEnabled(bool bEnabled)
+{
+	bFireDiagnosticsEnabled = bEnabled;
+	UE_LOG(LogBVWeapons, Log, TEXT("BV fire diagnostics %s (verbosa por disparo; desactivar en juego normal)."), bEnabled ? TEXT("ON") : TEXT("OFF"));
+}
+
+USoundBase* UBVWeaponComponent::ResolveSound(const TSoftObjectPtr<USoundBase>& SoftSound, const TCHAR* FallbackPath) const
+{
+	if (USoundBase* Sound = SoftSound.LoadSynchronous())
+	{
+		return Sound;
+	}
+	if (FallbackPath && FallbackPath[0] != TCHAR(0))
+	{
+		return LoadObject<USoundBase>(nullptr, FallbackPath);
+	}
+	return nullptr;
+}
+
+void UBVWeaponComponent::SpawnImpactFlash(const FHitResult& Hit, EBVSurfaceType Surface)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	ABVImpactFlashActor* FxActor = nullptr;
+	if (ImpactFlashPool.Num() < 16)
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		FxActor = World->SpawnActor<ABVImpactFlashActor>(ABVImpactFlashActor::StaticClass(), Hit.ImpactPoint, FRotator::ZeroRotator, SpawnParams);
+		if (FxActor)
+		{
+			ImpactFlashPool.Add(FxActor);
+		}
+	}
+	if (!FxActor && ImpactFlashPool.Num() > 0)
+	{
+		NextImpactFlashIndex = NextImpactFlashIndex % ImpactFlashPool.Num();
+		FxActor = ImpactFlashPool[NextImpactFlashIndex].Get();
+		++NextImpactFlashIndex;
+	}
+	if (FxActor)
+	{
+		FxActor->PlayImpactFlash(Hit.ImpactPoint, Hit.ImpactNormal, Surface);
 	}
 }
