@@ -778,6 +778,388 @@ function Get-BVProcessRunnerFingerprint {
     return (Get-BVFileSha256 -Path $modulePath)
 }
 
+
+# ---------------------------------------------------------------------------
+# Session 004: beta packaging helpers (paths, space, profiles, build info).
+# ASCII-only strings on purpose: Windows PowerShell 5.1 reads .ps1 files
+# without a BOM as ANSI, so accented literals would corrupt at runtime.
+# ---------------------------------------------------------------------------
+
+function Get-BVNormalizedPath {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return "" }
+    try { return [System.IO.Path]::GetFullPath($Path) } catch { return $Path }
+}
+
+function Test-BVPathUnder {
+    param([string]$Path, [string]$Parent)
+    $child = (Get-BVNormalizedPath $Path).TrimEnd('\')
+    $parentFull = (Get-BVNormalizedPath $Parent).TrimEnd('\')
+    if (-not $parentFull -or -not $child) { return $false }
+    if ($child -ieq $parentFull) { return $true }
+    return $child.StartsWith($parentFull + '\', [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Resolve-BVReparseTarget {
+    <# Best-effort single junction/symlink resolution via fsutil (PS 5.1 has
+       no FileSystemInfo.LinkType). Returns "" when it cannot be resolved. #>
+    param([string]$Path)
+    $output = & fsutil reparsepoint query $Path 2>$null
+    $code = $LASTEXITCODE
+    if ($code -ne 0 -or -not $output) { return "" }
+    foreach ($line in $output) {
+        if ($line -like 'Print Name:*') {
+            return $line.Substring($line.IndexOf(':', $line.IndexOf('Print Name')) + 1).Trim()
+        }
+    }
+    return ""
+}
+
+function Test-BVProtectedPath {
+    <# True when $Path must never be used as a build/output destination:
+       a drive root, inside Windows / Program Files, inside the project
+       tree, inside the engine tree, or resolving (via a junction) into
+       any of those. #>
+    param(
+        [string]$Path,
+        [string]$ProjectRoot = "",
+        [string]$EngineRoot = "",
+        [int]$Depth = 0
+    )
+    $full = Get-BVNormalizedPath $Path
+    if (-not $full) { return $true }
+    $root = [System.IO.Path]::GetPathRoot($full)
+    if ($full.TrimEnd('\') -ieq $root.TrimEnd('\')) { return $true }
+
+    $sysRoot = $env:SystemRoot
+    if (-not $sysRoot) { $sysRoot = $env:windir }
+    foreach ($protectedDir in @($sysRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if ($protectedDir -and (Test-BVPathUnder -Path $full -Parent $protectedDir)) { return $true }
+    }
+    if ($ProjectRoot -and (Test-BVPathUnder -Path $full -Parent $ProjectRoot)) { return $true }
+    if ($EngineRoot -and (Test-BVPathUnder -Path $full -Parent $EngineRoot)) { return $true }
+
+    if ($Depth -lt 2) {
+        # Walk the existing ancestor chain; if any component is a reparse
+        # point, resolve it once and re-check the effective target.
+        $current = $full
+        $guard = 0
+        while ($current -and $guard -lt 64) {
+            $guard++
+            if (-not (Test-Path -LiteralPath $current)) {
+                $parent = Split-Path $current -Parent
+                if (-not $parent -or $parent.Length -ge $current.Length) { break }
+                $current = $parent
+                continue
+            }
+            $item = Get-Item -LiteralPath $current -ErrorAction SilentlyContinue
+            if (-not $item) { break }
+            $isReparse = (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+            if ($isReparse) {
+                $target = Resolve-BVReparseTarget -Path $current
+                if (-not $target) { return $true }
+                $remainder = $full.Substring($current.Length)
+                $resolved = Get-BVNormalizedPath ($target + $remainder)
+                return (Test-BVProtectedPath -Path $resolved -ProjectRoot $ProjectRoot -EngineRoot $EngineRoot -Depth ($Depth + 1))
+            }
+            $parent = Split-Path $current -Parent
+            if (-not $parent -or $parent.Length -ge $current.Length) { break }
+            $current = $parent
+        }
+    }
+    return $false
+}
+
+function Assert-BVOutputLayout {
+    <# Validates an existing (or future) beta OutputRoot without creating or
+       deleting anything. Throws when the destination is protected or when
+       it already contains foreign files without our ownership marker. #>
+    param(
+        [string]$OutputRoot,
+        [string]$ProjectRoot = "",
+        [string]$EngineRoot = ""
+    )
+    $full = Get-BVNormalizedPath $OutputRoot
+    if (Test-BVProtectedPath -Path $full -ProjectRoot $ProjectRoot -EngineRoot $EngineRoot) {
+        throw "OutputRoot protegido o inseguro: $full. Debe estar fuera del proyecto, de Windows, de Program Files y del motor, y no ser una raiz de unidad ni un junction hacia esas rutas."
+    }
+    if (Test-Path -LiteralPath $full) {
+        $entries = @(Get-ChildItem -LiteralPath $full -Force -ErrorAction SilentlyContinue)
+        $hasMarker = Test-Path -LiteralPath (Join-Path $full '.bvbeta-owned')
+        $looksOurs = $false
+        foreach ($sub in @('Current', 'Previous', 'Staging', 'Reports')) {
+            if (Test-Path -LiteralPath (Join-Path $full $sub)) { $looksOurs = $true }
+        }
+        if ((-not $hasMarker) -and $entries.Count -gt 0 -and -not $looksOurs) {
+            throw "OutputRoot no vacio y sin marca de propiedad BLACK VEIL: $full. Elige otra carpeta vacia; el contenido ajeno nunca se borra."
+        }
+    }
+    foreach ($sub in @('Current', 'Previous', 'Staging', 'Reports')) {
+        $dir = Join-Path $full $sub
+        if (Test-Path -LiteralPath $dir) {
+            $subMarker = Test-Path -LiteralPath (Join-Path $dir '.bvbeta-owned')
+            $hasContent = @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue).Count -gt 0
+            $looksOurs = (Test-Path -LiteralPath (Join-Path $dir 'BlackVeil.exe')) -or (Test-Path -LiteralPath (Join-Path $dir 'BUILD_INFO.json'))
+            if ($hasContent -and -not $subMarker -and -not $looksOurs) {
+                throw "Subcarpeta de salida con contenido ajeno (sin marca de propiedad): $dir. Revisala manualmente; no se toca nada."
+            }
+        }
+    }
+    return $full
+}
+
+function Initialize-BVOutputLayout {
+    <# Creates Current/Previous/Staging/Reports under a validated OutputRoot
+       and stamps every folder with our ownership marker. #>
+    param(
+        [string]$OutputRoot,
+        [string]$ProjectRoot = "",
+        [string]$EngineRoot = ""
+    )
+    $full = Assert-BVOutputLayout -OutputRoot $OutputRoot -ProjectRoot $ProjectRoot -EngineRoot $EngineRoot
+    $markerText = "BLACK VEIL beta output - generated by BuildBlackVeilBeta.ps1. Do not delete manually unless retiring this folder."
+    foreach ($dir in @($full, (Join-Path $full 'Current'), (Join-Path $full 'Previous'), (Join-Path $full 'Staging'), (Join-Path $full 'Reports'))) {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $marker = Join-Path $dir '.bvbeta-owned'
+        if (-not (Test-Path -LiteralPath $marker)) {
+            Set-Content -LiteralPath $marker -Value $markerText -Encoding ASCII
+        }
+    }
+    return $full
+}
+
+function Get-BVDriveFreeGB {
+    <# Free space (GiB) on the volume that owns $Path, via DriveInfo so it
+       also works for paths that do not exist yet. -1 on failure. #>
+    param([string]$Path)
+    $probe = $Path
+    $guard = 0
+    while ($probe -and $guard -lt 64) {
+        $guard++
+        if (Test-Path -LiteralPath $probe) { break }
+        $parent = Split-Path $probe -Parent
+        if (-not $parent -or $parent.Length -ge $probe.Length) { break }
+        $probe = $parent
+    }
+    try {
+        $root = [System.IO.Path]::GetPathRoot((Get-BVNormalizedPath $probe))
+        $drive = New-Object System.IO.DriveInfo($root)
+        return [math]::Round($drive.AvailableFreeSpace / 1GB, 2)
+    } catch {
+        return -1
+    }
+}
+
+function Get-BVDirectorySizeGB {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return 0 }
+    $sum = (Get-ChildItem -LiteralPath $Path -Recurse -File -ErrorAction SilentlyContinue |
+        Measure-Object -Property Length -Sum).Sum
+    if ($null -eq $sum) { return 0 }
+    return [math]::Round($sum / 1GB, 3)
+}
+
+function Resolve-BVContentProfile {
+    <# Decides Full vs LabPreview from real evidence: both maps on disk and
+       a fresh vertical-slice stage state whose GenerateTrainingRange,
+       VerifyAssets and VerifyMap stages finished OK after the maps were
+       last modified. An explicit -Requested Full that cannot be met is
+       reported invalid (the caller must fail, never silently downgrade);
+       an auto request falls back to LabPreview with a loud reason. #>
+    param(
+        [string]$ProjectRoot,
+        [string]$Requested = ""
+    )
+    $labFile = Join-Path $ProjectRoot 'Content\BlackVeil\Maps\Development\L_PhysicsLab.umap'
+    $trainingFile = Join-Path $ProjectRoot 'Content\BlackVeil\Maps\Development\L_TrainingRange.umap'
+    $labExists = Test-Path -LiteralPath $labFile -PathType Leaf
+    $trainingExists = Test-Path -LiteralPath $trainingFile -PathType Leaf
+    $reasons = New-Object System.Collections.Generic.List[string]
+    $trainingVerified = $false
+
+    if ($trainingExists) {
+        $statePath = Join-Path $ProjectRoot 'Tools\Logs\vertical-slice\stage-state.json'
+        $state = $null
+        if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+            try { $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json } catch { $state = $null }
+        }
+        if ($state -and $state.stages) {
+            $ok = $true
+            $latest = $null
+            foreach ($stageId in @('GenerateTrainingRange', 'VerifyAssets', 'VerifyMap')) {
+                $stage = $state.stages.$stageId
+                if (-not $stage -or [string]$stage.status -ne 'ok') { $ok = $false; break }
+                try {
+                    $ts = [DateTime]::Parse([string]$stage.finished)
+                    if ($null -eq $latest -or $ts -gt $latest) { $latest = $ts }
+                } catch { $ok = $false; break }
+            }
+            if ($ok -and $latest) {
+                $trainingMtime = (Get-Item -LiteralPath $trainingFile).LastWriteTime
+                $newestMap = $trainingMtime
+                if ($labExists) {
+                    $labMtime = (Get-Item -LiteralPath $labFile).LastWriteTime
+                    if ($labMtime -gt $newestMap) { $newestMap = $labMtime }
+                }
+                if ($latest -ge $newestMap.AddHours(-1)) {
+                    $trainingVerified = $true
+                } else {
+                    $reasons.Add('El informe del vertical slice es anterior a los mapas actuales (contenido regenerado despues de verificar).')
+                }
+            } else {
+                $reasons.Add('El estado del vertical slice no marca GenerateTrainingRange/VerifyAssets/VerifyMap como ok.')
+            }
+        } else {
+            $reasons.Add('No se encontro un informe valido del vertical slice (Tools\Logs\vertical-slice\stage-state.json).')
+        }
+    }
+
+    $labPkg = '/Game/BlackVeil/Maps/Development/L_PhysicsLab'
+    $trainingPkg = '/Game/BlackVeil/Maps/Development/L_TrainingRange'
+    $profile = ''
+    $valid = $false
+    $maps = @()
+
+    if ($Requested -eq 'Full') {
+        $profile = 'Full'
+        if ($labExists -and $trainingVerified) {
+            $valid = $true
+            $maps = @($labPkg, $trainingPkg)
+        } else {
+            $reasons.Add('Perfil Full solicitado pero el campo de entrenamiento no esta verificado o falta el laboratorio.')
+        }
+    } elseif ($Requested -eq 'LabPreview') {
+        $profile = 'LabPreview'
+        if ($labExists) {
+            $valid = $true
+            $maps = @($labPkg)
+        } else {
+            $reasons.Add('Falta L_PhysicsLab.umap; ni siquiera LabPreview es posible.')
+        }
+    } else {
+        if ($labExists -and $trainingVerified) {
+            $profile = 'Full'
+            $valid = $true
+            $maps = @($labPkg, $trainingPkg)
+        } elseif ($labExists) {
+            $profile = 'LabPreview'
+            $valid = $true
+            $maps = @($labPkg)
+            $reasons.Add('DEGRADADO VISIBLE: Full no disponible; se construye LabPreview (incompleto). Exige -Profile Full para fallar si falta contenido o usa -PrepareContent para generarlo.')
+        } else {
+            $profile = 'LabPreview'
+            $valid = $false
+            $reasons.Add('Falta L_PhysicsLab.umap en el proyecto.')
+        }
+    }
+
+    return [pscustomobject]@{
+        Profile = $profile
+        Valid = $valid
+        IncludedMaps = $maps
+        LabExists = $labExists
+        TrainingExists = $trainingExists
+        TrainingVerified = $trainingVerified
+        Reasons = @($reasons)
+        Requested = $Requested
+    }
+}
+
+function New-BVBuildInfo {
+    <# Builds the BUILD_INFO object shipped inside every beta package.
+       Contains no absolute paths, no user data and no secrets. #>
+    param(
+        [string]$Configuration = 'Development',
+        [string]$ContentProfile = 'LabPreview',
+        [string[]]$IncludedMaps = @(),
+        [string[]]$IncludedFeatures = @(),
+        [string[]]$MissingFeatures = @(),
+        [string]$CookStatus = 'UNKNOWN',
+        [string]$PackagingStatus = 'UNKNOWN',
+        [string]$VerificationStatus = 'PENDING',
+        [string]$SmokeTestStatus = 'SKIPPED',
+        [string]$GitCommit = 'unknown',
+        [string]$GitBranch = 'unknown',
+        [bool]$WorkingTreeDirty = $true,
+        [string]$EngineVersion = 'unknown',
+        [string]$ContentFingerprint = '',
+        [string]$BuildNumber = 'DEV',
+        [double]$PackageSizeGB = 0
+    )
+    return [pscustomobject][ordered]@{
+        ProductName = 'BLACK VEIL'
+        TechnicalName = 'BlackVeil'
+        Version = '0.1.0-beta'
+        BuildNumber = $BuildNumber
+        BuildDate = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        GitCommit = $GitCommit
+        GitBranch = $GitBranch
+        WorkingTreeDirty = $WorkingTreeDirty
+        EngineVersion = $EngineVersion
+        Configuration = $Configuration
+        TargetPlatform = 'Win64'
+        ContentProfile = $ContentProfile
+        IncludedMaps = @($IncludedMaps)
+        IncludedFeatures = @($IncludedFeatures)
+        MissingFeatures = @($MissingFeatures)
+        CookStatus = $CookStatus
+        PackagingStatus = $PackagingStatus
+        VerificationStatus = $VerificationStatus
+        SmokeTestStatus = $SmokeTestStatus
+        Incomplete = ($ContentProfile -ne 'Full')
+        ContentFingerprint = $ContentFingerprint
+        PackageSizeGB = $PackageSizeGB
+    }
+}
+
+function Get-BVGitInfo {
+    <# Commit/branch/dirty/commit-count through the shared process executor.
+       Unknown values stay explicit ('unknown', Dirty=$true conservative). #>
+    param([string]$ProjectRoot)
+    $result = [pscustomobject]@{ Commit = 'unknown'; Branch = 'unknown'; Dirty = $true; CommitCount = 0 }
+    $gitCmd = Get-Command git -ErrorAction SilentlyContinue
+    if (-not $gitCmd) { return $result }
+
+    $stamp = [Guid]::NewGuid().ToString('N').Substring(0, 8)
+    $tmpBase = Join-Path ([System.IO.Path]::GetTempPath()) ("bv-gitinfo-{0}" -f $stamp)
+    $queries = @(
+        @{ Key = 'Commit'; Extra = @('rev-parse', 'HEAD') },
+        @{ Key = 'Branch'; Extra = @('rev-parse', '--abbrev-ref', 'HEAD') },
+        @{ Key = 'Count'; Extra = @('rev-list', '--count', 'HEAD') }
+    )
+    foreach ($query in $queries) {
+        $out = "$tmpBase-$($query.Key).log"
+        $argsList = @('-C', $ProjectRoot) + $query.Extra
+        $res = Invoke-BVExternalProcess -FilePath $gitCmd.Source -Arguments $argsList `
+            -StdoutLogFile $out -StderrLogFile ($out + '.err') -NoTail -Quiet -HeartbeatSeconds 0
+        $text = ''
+        if ((Test-BVProcessSucceeded -Result $res) -and (Test-Path -LiteralPath $out -PathType Leaf)) {
+            $raw = Get-Content -LiteralPath $out -Raw -ErrorAction SilentlyContinue
+            if ($null -ne $raw) { $text = ([string]$raw).Trim() }
+        }
+        Remove-Item -LiteralPath $out, ($out + '.err') -Force -ErrorAction SilentlyContinue
+        switch ($query.Key) {
+            'Commit' { if ($text) { $result.Commit = $text } }
+            'Branch' { if ($text) { $result.Branch = $text } }
+            'Count' {
+                $count = 0
+                if ([int]::TryParse($text, [ref]$count)) { $result.CommitCount = $count }
+            }
+        }
+    }
+
+    $statusOut = "$tmpBase-Status.log"
+    $statusArgs = @('-C', $ProjectRoot, 'status', '--porcelain')
+    $statusRes = Invoke-BVExternalProcess -FilePath $gitCmd.Source -Arguments $statusArgs `
+        -StdoutLogFile $statusOut -StderrLogFile ($statusOut + '.err') -NoTail -Quiet -HeartbeatSeconds 0
+    if (Test-BVProcessSucceeded -Result $statusRes) {
+        $statusText = Get-Content -LiteralPath $statusOut -Raw -ErrorAction SilentlyContinue
+        $result.Dirty = -not [string]::IsNullOrWhiteSpace([string]$statusText)
+    }
+    Remove-Item -LiteralPath $statusOut, ($statusOut + '.err') -Force -ErrorAction SilentlyContinue
+    return $result
+}
+
 Export-ModuleMember -Function Get-BVProjectRoot, Get-BVEngineVersion, Find-BVEngineRoot, `
     Test-BVEditorRunning, Get-BVFreeGB, Get-BVAssetCacheDir, Get-BVLogStem, `
     Format-BVProcessArgument, Invoke-BVExternalProcess, Test-BVProcessSucceeded, `
@@ -787,4 +1169,7 @@ Export-ModuleMember -Function Get-BVProjectRoot, Get-BVEngineVersion, Find-BVEng
     Get-BVBackupBase, Backup-BVContent, Test-BVBackupIntegrity, `
     Test-BVBackupCoversCurrent, Find-BVReusableBackup, Restore-BVBackup, `
     Get-BVShortReport, Write-BVReport, Get-BVProjectVersion, Get-BVGitCommit, `
-    Get-BVProcessRunnerFingerprint
+    Get-BVProcessRunnerFingerprint, Get-BVNormalizedPath, Test-BVPathUnder, `
+    Resolve-BVReparseTarget, Test-BVProtectedPath, Assert-BVOutputLayout, `
+    Initialize-BVOutputLayout, Get-BVDriveFreeGB, Get-BVDirectorySizeGB, `
+    Resolve-BVContentProfile, New-BVBuildInfo, Get-BVGitInfo
