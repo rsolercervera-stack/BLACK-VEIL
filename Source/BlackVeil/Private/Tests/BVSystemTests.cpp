@@ -106,6 +106,16 @@ bool FBVMoraleTest::RunTest(const FString& Parameters)
 	Morale->Personality = EBVPersonality::Nervous;
 	Morale->ResetMorale();
 	TestTrue(TEXT("Morale starts full"), FMath::IsNearlyEqual(Morale->GetMorale01(), 1.0f));
+TestTrue(TEXT("Standalone morale has no owner"), Morale->GetOwner() == nullptr);
+
+// Exercise the flee branch independently of surrender.
+Morale->ApplyMoraleDelta(-0.5f, TEXT("AutomationFlee"));
+TestTrue(TEXT("Flee threshold crossed"), Morale->ShouldFlee());
+TestFalse(TEXT("Flee does not require surrender"), Morale->ShouldSurrender());
+
+Morale->ResetMorale();
+TestFalse(TEXT("Reset clears flee"), Morale->ShouldFlee());
+TestTrue(TEXT("Reset restores full morale"), FMath::IsNearlyEqual(Morale->GetMorale01(), 1.0f));
 
 	for (int32 Index = 0; Index < 3; ++Index)
 	{
@@ -116,6 +126,15 @@ bool FBVMoraleTest::RunTest(const FString& Parameters)
 
 	Morale->ResetMorale();
 	TestFalse(TEXT("Reset clears surrender"), Morale->ShouldSurrender());
+
+// Verify clamping without bypassing normal morale updates.
+Morale->ApplyMoraleDelta(-10.0f, TEXT("AutomationLowerBound"));
+TestTrue(TEXT("Morale lower bound"), FMath::IsNearlyZero(Morale->GetMorale01()));
+
+Morale->ApplyMoraleDelta(10.0f, TEXT("AutomationUpperBound"));
+TestTrue(TEXT("Morale upper bound"), FMath::IsNearlyEqual(Morale->GetMorale01(), 1.0f));
+
+Morale->ResetMorale();
 
 	return true;
 }

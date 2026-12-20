@@ -1,5 +1,6 @@
 #include "AI/BVMoraleComponent.h"
 #include "Core/BVLog.h"
+#include "GameFramework/Actor.h"
 
 UBVMoraleComponent::UBVMoraleComponent()
 {
@@ -33,13 +34,13 @@ void UBVMoraleComponent::SetMorale01(float NewValue, FName ReasonId)
 	if (ShouldSurrender() && !bSurrenderAnnounced)
 	{
 		bSurrenderAnnounced = true;
-		UE_LOG(LogBVAI, Log, TEXT("BV morale surrender threshold crossed on %s (%s)."), *GetOwner()->GetName(), *ReasonId.ToString());
+		UE_LOG(LogBVAI, Log, TEXT("BV morale surrender threshold crossed on %s (%s)."), *GetNameSafe(GetOwner()), *ReasonId.ToString());
 		OnSurrenderRequested.Broadcast();
 	}
 	else if (ShouldFlee() && !bFleeAnnounced)
 	{
 		bFleeAnnounced = true;
-		UE_LOG(LogBVAI, Log, TEXT("BV morale flee threshold crossed on %s (%s)."), *GetOwner()->GetName(), *ReasonId.ToString());
+		UE_LOG(LogBVAI, Log, TEXT("BV morale flee threshold crossed on %s (%s)."), *GetNameSafe(GetOwner()), *ReasonId.ToString());
 		OnFleeRequested.Broadcast();
 	}
 }

@@ -2,7 +2,7 @@
 """BLACK VEIL static project validator.
 
 Runs anywhere Python 3 is available (owner PC, CI, this remote environment).
-It validates STRUCTURE and TEXT artifacts only: it does NOT compile Unreal
+It validates structure, text and preliminary package signatures: it does NOT compile Unreal
 Engine C++ and must never be reported as an Unreal build. For the Windows
 build use Tools/Build/BuildEditor.ps1.
 
@@ -10,8 +10,9 @@ Exit code 0 = all checks passed, 1 = at least one check failed.
 """
 
 import json
+import os
+import re
 import pathlib
-import py_compile
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -73,6 +74,9 @@ REQUIRED_FILES = [
     "Tools/Build/BuildGame.ps1",
     "Tools/Editor/GeneratePrototypeContent.ps1",
     "Tools/Editor/generate_prototype_content.py",
+    "Tools/Editor/bv_generate_data_assets.py",
+    "Tools/Editor/bv_generate_player.py",
+    "Tools/Editor/bv_generate_lab.py",
     "Tools/Testing/RunTests.ps1",
     "Tools/Packaging/PackageWindows.ps1",
     "BlackVeilTools.ps1",
@@ -108,15 +112,135 @@ def check_required_files():
         check((ROOT / rel).exists(), "Existe %s" % rel)
 
 
-def check_no_fake_binaries():
-    print("[sin binarios falsos]")
-    found = []
-    for ext in ("*.uasset", "*.umap"):
-        for path in ROOT.rglob(ext):
-            if ".git" in path.parts:
+def required_prototype_packages():
+    actions = (
+        "Aim", "Crouch", "DevMenu", "Fire", "FireMode",
+        "Flashlight", "FreeLook", "Inspect", "Interact", "Jump",
+        "Lean", "Look", "Missions", "Move", "Prone", "Reload",
+        "Sprint", "Squad", "WeaponSlot1", "WeaponSlot2", "WeaponSlot3",
+    )
+    weapons = ("K19", "MPX9", "P17", "R12", "SR8", "VXR4")
+    required = {
+        "Content/BlackVeil/Data/Input/IA_%s.uasset" % name
+        for name in actions
+    }
+    required.update(
+        "Content/BlackVeil/Weapons/Definitions/DA_%s.uasset" % name
+        for name in weapons
+    )
+    required.update({
+        "Content/BlackVeil/Data/Input/IMC_BVDefault.uasset",
+        "Content/BlackVeil/Physics/DA_BVRegionProfile_Mannequin.uasset",
+        "Content/BlackVeil/Characters/Player/BP_BVPlayerCharacter.uasset",
+        "Content/BlackVeil/Developer/BP_BVLabGameMode.uasset",
+        "Content/BlackVeil/Maps/Development/L_PhysicsLab.umap",
+    })
+    return required
+
+
+def package_kind(path):
+    """Inspect package signature only; Unreal verifies actual loadability."""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return "invalid"
+        size = path.stat().st_size
+        with path.open("rb") as stream:
+            header = stream.read(1024)
+    except OSError:
+        return "unreadable"
+
+    if header.startswith(b"version https://git-lfs.github.com/spec/v1"):
+        if size > 1024:
+            return "invalid"
+        pointer = re.fullmatch(
+            rb"version https://git-lfs.github.com/spec/v1\r?\n"
+            rb"oid sha256:[0-9a-f]{64}\r?\n"
+            rb"size ([1-9][0-9]*)\r?\n?",
+            header,
+        )
+        if pointer and int(pointer.group(1)) >= 128:
+            return "lfs"
+        return "invalid"
+
+    if size < 128:
+        return "too-small"
+
+    if header[:4] != b"\xc1\x83\x2a\x9e":
+        return "invalid-signature"
+
+    return "package"
+
+
+def check_unreal_packages():
+    print("[recursos Unreal Engine]")
+    required = required_prototype_packages()
+    present = set()
+    invalid = []
+    misplaced = []
+    pointers = []
+    packages = 0
+    ci = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
+    ignored = {
+        ".git", ".vs", ".vscode", "Binaries", "Intermediate",
+        "Saved", "DerivedDataCache", "__pycache__",
+    }
+    scan_errors = []
+
+    def on_scan_error(error):
+        scan_errors.append(str(error))
+
+    for directory, dirs, files in os.walk(ROOT, onerror=on_scan_error):
+        base = pathlib.Path(directory)
+        relbase = base.relative_to(ROOT)
+        if relbase.parts[:1] != ("Content",):
+            dirs[:] = [d for d in dirs if d not in ignored]
+        if relbase.parts == ("Tools",):
+            dirs[:] = [d for d in dirs if d != "Logs"]
+
+        for name in files:
+            path = base / name
+            if path.suffix.lower() not in (".uasset", ".umap"):
                 continue
-            found.append(path)
-    check(not found, "No hay .uasset/.umap en el repo (se generan en el editor): %s" % [str(p) for p in found])
+
+            rel = path.relative_to(ROOT)
+            key = rel.as_posix()
+            parts = rel.parts
+            in_project = parts[0] == "Content"
+            in_plugin = (
+                parts[0] == "Plugins" and "Content" in parts[2:-1]
+            )
+            if not (in_project or in_plugin):
+                misplaced.append(key)
+                continue
+
+            present.add(key)
+            kind = package_kind(path)
+            if kind == "package":
+                packages += 1
+            elif kind == "lfs":
+                pointers.append(key)
+            else:
+                invalid.append("%s (%s)" % (key, kind))
+
+    missing = sorted(required - present)
+    check(not scan_errors, "Lectura de carpetas: %s" % scan_errors[:10])
+    check(not misplaced, "Ubicacion de paquetes: %s" % misplaced[:10])
+    check(not missing, "Recursos esenciales presentes (%d/%d): %s" %
+          (len(required) - len(missing), len(required), missing[:10]))
+    check(not invalid, "Tamano y firma de paquetes: %s" % invalid[:10])
+    check(ci or not pointers,
+          "Punteros LFS sin descargar: %d (CI=%s)" % (len(pointers), ci))
+
+    print("  INFO Paquetes binarios con firma UE: %d" % packages)
+    print("  INFO Punteros LFS estructuralmente validos: %d" % len(pointers))
+    if pointers and ci:
+        warn("CI: se han validado punteros LFS, no sus binarios ni su carga en Unreal")
+    elif pointers:
+        print("  INFO Descarga los recursos con git lfs pull antes de usar Unreal.")
+
+
+def check_empty_source_files():
+    print("[archivos de codigo y configuracion]")
     empty = []
     for path in ROOT.rglob("*"):
         if path.is_file() and path.name != ".gitkeep" and ".git" not in path.parts:
@@ -167,7 +291,7 @@ def check_build_files():
     build = read_text(ROOT / "Source/BlackVeil/BlackVeil.Build.cs") if (ROOT / "Source/BlackVeil/BlackVeil.Build.cs").exists() else ""
     for dep in ("EnhancedInput", "AIModule", "NavigationSystem", "UMG", "PhysicsCore"):
         check(dep in build, "BlackVeil.Build.cs depende de %s" % dep)
-    check("UnrealEd" not in build, "El modulo runtime NO depende de UnrealEd (Shipping seguro)")
+    check("UnrealEd" not in build, "El modulo runtime no contiene una dependencia directa de UnrealEd")
     editor_build_path = ROOT / "Source/BlackVeilEditor/BlackVeilEditor.Build.cs"
     editor_build = read_text(editor_build_path) if editor_build_path.exists() else ""
     check("UnrealEd" in editor_build, "BlackVeilEditor.Build.cs si depende de UnrealEd (solo editor)")
@@ -186,12 +310,19 @@ def check_config():
 
 def check_python_scripts():
     print("[scripts Python]")
-    editor_script = ROOT / "Tools/Editor/generate_prototype_content.py"
-    try:
-        py_compile.compile(str(editor_script), doraise=True)
-        check(True, "generate_prototype_content.py compila (sintaxis)")
-    except Exception as exc:
-        check(False, "generate_prototype_content.py compila (sintaxis): %s" % exc)
+    scripts = (
+        "generate_prototype_content.py",
+        "bv_generate_data_assets.py",
+        "bv_generate_player.py",
+        "bv_generate_lab.py",
+    )
+    for name in scripts:
+        path = ROOT / "Tools/Editor" / name
+        try:
+            compile(path.read_bytes(), str(path), "exec")
+            check(True, "%s compila (sintaxis)" % name)
+        except (OSError, SyntaxError, ValueError) as exc:
+            check(False, "%s compila (sintaxis): %s" % (name, exc))
 
 
 def check_docs_nonempty():
@@ -212,11 +343,12 @@ def check_gitignore():
 def main():
     print("=" * 70)
     print("BLACK VEIL - validador estatico del proyecto")
-    print("NOTA: esto NO compila Unreal Engine. Solo valida estructura/texto.")
+    print("NOTA: esto NO compila Unreal Engine. Valida estructura, texto y firmas preliminares de paquetes.")
     print("=" * 70)
     check_required_files()
     check_uproject()
-    check_no_fake_binaries()
+    check_unreal_packages()
+    check_empty_source_files()
     check_cpp_headers()
     check_no_placeholders()
     check_build_files()
@@ -232,7 +364,7 @@ def main():
         for failure in FAILURES:
             print("  - %s" % failure)
         return 1
-    print("RESULTADO: OK (estructural; la compilacion UE sigue pendiente en Windows)")
+    print("RESULTADO: OK (estatico; no sustituye la compilacion ni las pruebas de Unreal)")
     return 0
 
 
