@@ -144,3 +144,15 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
   `BlackVeil Win64 Development` es el adecuado; `BuildCookRun` con
   `-cook -stage -pak -archive` cocina con los binarios existentes, por lo
   que el builder ahora garantiza antes el target Editor actualizado.
+
+- **HOTFIX 016 (resuelto en codigo, pendiente de confirmacion por compilacion
+  real):** la primera build standalone UE 5.4.4 fallo en C++ con cinco grupos
+  (include `InputCore/Types.h` inexistente x3, `GEngine->GameViewportClient`
+  inexistente, `EQuitPrivilege::Silent` inexistente x2, local `Pawn` que oculta
+  `AController::Pawn` y declaracion `EWindowMode` sin `::Type`). Corregido con
+  las APIs reales de 5.4.4 (`InputCoreTypes.h`, `UWorld::GetGameViewport()`,
+  `EQuitPreference::Quit` / `FPlatformMisc::RequestExit`, `ControlledPawn`,
+  `EWindowMode::Type`) mas includes directos IWYU; validador estatico con 4
+  checks de regresion nuevos (79 -> 83). Persiste el riesgo abierto de arriba:
+  pueden aparecer errores de compilacion/enlace adicionales (primer enlace,
+  cook) que solo la siguiente build del propietario puede confirmar.

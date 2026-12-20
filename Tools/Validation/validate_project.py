@@ -286,6 +286,77 @@ def check_no_placeholders():
     check(not bad, "El C++ no contiene marcadores placeholder: %s" % bad)
 
 
+def _strip_cpp_comments(text):
+    """Blank out // and /* */ comments while preserving string literals and
+    line numbers, so banned-pattern scans only see compilable code."""
+    out = []
+    i = 0
+    n = len(text)
+    in_str = False
+    while i < n:
+        c = text[i]
+        if in_str:
+            out.append(c)
+            if c == '\\' and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == '"':
+                in_str = False
+            i += 1
+            continue
+        if c == '"':
+            in_str = True
+            out.append(c)
+            i += 1
+        elif c == '/' and i + 1 < n and text[i + 1] == '/':
+            while i < n and text[i] != '\n':
+                out.append(' ')
+                i += 1
+        elif c == '/' and i + 1 < n and text[i + 1] == '*':
+            end = text.find('*/', i + 2)
+            end = n if end < 0 else end + 2
+            while i < end:
+                out.append('\n' if text[i] == '\n' else ' ')
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return ''.join(out)
+
+
+def check_cpp_ue544_api():
+    """HOTFIX 016 regression guards for the UE 5.4.4 compile errors found by
+    the first standalone build: nonexistent public headers, nonexistent
+    UEngine members, nonexistent quit enums and the EWindowMode namespace
+    misuse. Comments are stripped so explanatory notes never false-positive."""
+    print("[C++ UE 5.4.4 API (HOTFIX 016)]")
+    cpp_files = [f for f in (list(ROOT.rglob("*.cpp")) + list(ROOT.rglob("*.h")))
+                 if ".git" not in f.parts and "Intermediate" not in f.parts and "Binaries" not in f.parts]
+    bad_includes = []
+    bad_viewport = []
+    bad_quit = []
+    bad_windowmode = []
+    for path in cpp_files:
+        rel = str(path.relative_to(ROOT))
+        code = _strip_cpp_comments(read_text(path))
+        if re.search(r'#include\s*"InputCore/Types\.h"', code):
+            bad_includes.append(rel)
+        if re.search(r'GEngine\s*->\s*GameViewportClient\b', code) or re.search(r'GEngine\s*\.\s*GameViewportClient\b', code):
+            bad_viewport.append(rel)
+        if re.search(r'\bEQuitPrivilege\b', code):
+            bad_quit.append(rel)
+        # EWindowMode is a namespace in UE 5.4; using it as a bare type
+        # (e.g. "EWindowMode Var") is invalid. EWindowMode::Type and
+        # EWindowMode::<enumerator> remain valid.
+        if re.search(r'\bEWindowMode(?!\s*::)\s+(\w+)', code):
+            bad_windowmode.append(rel)
+    check(not bad_includes, "Sin #include \"InputCore/Types.h\" (no existe en UE 5.4.4): %s" % bad_includes)
+    check(not bad_viewport, "Sin GEngine->GameViewportClient (miembro inexistente en UE 5.4.4): %s" % bad_viewport)
+    check(not bad_quit, "Sin EQuitPrivilege (inexistente en UE 5.4.4; usar EQuitPreference): %s" % bad_quit)
+    check(not bad_windowmode, "EWindowMode solo como EWindowMode::Type/enumeradores: %s" % bad_windowmode)
+
+
 def check_build_files():
     print("[Build.cs / Target.cs]")
     build = read_text(ROOT / "Source/BlackVeil/BlackVeil.Build.cs") if (ROOT / "Source/BlackVeil/BlackVeil.Build.cs").exists() else ""
@@ -351,6 +422,7 @@ def main():
     check_empty_source_files()
     check_cpp_headers()
     check_no_placeholders()
+    check_cpp_ue544_api()
     check_build_files()
     check_config()
     check_python_scripts()

@@ -2,6 +2,25 @@
 
 Formato: cambios reales por versión (sin fechas de finalización falsas). Las entradas describen código presente en el repositorio; la compilación UE se anota aparte cuando exista.
 
+## [Sin publicar] — HOTFIX 016 (2026-12-21): compatibilidad C++ con UE 5.4.4 (primera build standalone)
+
+El propietario instalo el HOTFIX 015 y la primera compilacion real `BlackVeil Win64 Development` avanzo hasta compilar C++ (18 acciones UBT). MSVC fallo con cinco grupos de errores, todos de compatibilidad de API/cabeceras con UE 5.4.4 escritos en la Session 004. HOTFIX 013/013B/014/015 intactos.
+
+### Errores y correcciones
+
+- **`InputCore/Types.h` no existe (C1083 fatal x3)** en `BVMainMenuWidget.cpp`, `BVPauseMenuWidget.cpp` y `BVSettingsWidget.cpp`. Sustituido por la cabecera publica real de 5.4.4: `"InputCoreTypes.h"`. Al ser fatal, ocultaba cualquier error posterior de esas unidades.
+- **`GEngine->GameViewportClient` no es miembro de `UEngine` en 5.4.4 (C2039)** en `ABVPlayerController::ShouldSkipFrontEnd`. Sustituido por `GetWorld()->GetGameViewport()` con chequeo nulo del mundo: seguro en PIE, standalone, viajes de mapa y contextos NullRHI (el viewport puede no existir; nunca se asume exito).
+- **`EQuitPrivilege::Silent` no existe en 5.4.4 (C2653/C2065 x2)**. Salida pedida por el jugador (menu/pausa): firma real `UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false)`. Salida automatica del smoke test: `FPlatformMisc::RequestExit(false)` tras escribir y registrar el informe JSON (el runner lee el veredicto real del informe; sin taskkill, sin abort).
+- **Local `Pawn` oculta `AController::Pawn` (C4458)** en `SmokePoll`. Renombrado a `ControlledPawn` en su ambito exacto; sin pragmas ni cambios de nivel de warnings.
+- **`EWindowMode RequestedMode` invalido (C2882/C2146/C2065)**: en 5.4 `EWindowMode` es un namespace y el enum es `EWindowMode::Type`. Declaracion corregida; los enumeradores (`Windowed`/`WindowedFullscreen`/`Fullscreen`) y la llamada a `SetFullscreenMode(EWindowMode::Type)` quedan intactos.
+
+### Auditoria preventiva (widgets enmascarados por el C1083)
+
+- Includes directos (IWYU) anadidos donde el codigo nuevo los necesitaba: `Engine/World.h` + `HAL/PlatformMisc.h` (controlador), `Misc/Parse.h` (`FParse::Param` en el GameInstance) y `Components/CheckBox.h` + `Components/ComboBoxString.h` en `BVSettingsWidget.h` (tipos `ECheckBoxState`/`ESelectInfo::Type` en declaraciones de handlers; los handlers de combo/slider/checkbox se enlazan con `AddUObject`, sin necesidad de `UFUNCTION`).
+- Verificado contra la API 5.4.4 sin cambios: `WidgetTree->ConstructWidget<T>(StaticClass, FName)`, slots de canvas (`SetAnchors/SetAlignment/SetPosition/SetSize/SetAutoSize`), `FSlateBrush` con `ESlateBrushDrawType::Box` en `UButton::WidgetStyle`, `FSlateFontInfo` via `GetFont/SetFont`, `SetColorAndOpacity(FSlateColor)`, `SetVisibility`, `SetJustification`, `ScrollBox`/`SizeBox`, foco con `SetKeyboardFocus(TakeWidget())`, delegados `OnClicked` con `AddDynamic`+`UFUNCTION`, overrides `NativeOnInitialized/NativeConstruct/NativeTick/NativeOnKeyDown`, JSON con `Dom/JsonObject.h` + `Serialization/JsonSerializer.h`, `LoadPackage` y `GetTimeSeconds` del mundo. `BVLoadingWidget` limpio; `BVHUDWidget` ya compilaba en el PC.
+- `BlackVeil.Build.cs` revisado: Core/CoreUObject/Engine/InputCore/EnhancedInput/UMG/Slate/SlateCore (publicos), Json (privado); sin dependencias solo-editor en runtime. Sin cambios.
+- **Validador estatico**: nuevo grupo `[C++ UE 5.4.4 API (HOTFIX 016)]` con 4 checks (include inexistente, miembro de viewport inexistente, `EQuitPrivilege`, declaracion `EWindowMode` sin `::Type`), ignorando comentarios para evitar falsos positivos. Total: 83 comprobaciones (79 anteriores intactas). La validacion estatica NO es una compilacion: la prueba real es la siguiente build en el PC del propietario.
+
 ## [Sin publicar] — HOTFIX 015 (2026-12-21): quoting de cmd.exe en la construccion de la beta
 
 Primera build real en el PC del propietario (tras 20/20 del ejecutor y 19/19 del empaquetador): fase 06 fallaba con `Unable to find project 'C:\GameDev\BlackVeil\BlackVeil.uproject -WaitMutex -NoHotReload -MaxParallelActions=3'`. El proyecto existia; lo roto era la delimitacion de la linea `cmd.exe /c`.
