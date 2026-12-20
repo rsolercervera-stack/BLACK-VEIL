@@ -14,7 +14,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnBVMoraleSurrenderRequested);
  * modifies how quickly morale reacts and which breaking point is crossed
  * first: fleeing or surrendering. AIController subscribes to the events.
  */
-UCLASS(ClassGroup = (BLACK VEIL), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (BlackVeil), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class BLACKVEIL_API UBVMoraleComponent : public UActorComponent
 {
 	GENERATED_BODY()

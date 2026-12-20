@@ -5,6 +5,7 @@
 #include "Characters/BVCharacterBase.h"
 #include "Damage/BVLocalizedDamageComponent.h"
 #include "Weapons/BVWeaponComponent.h"
+#include "Perception/AISense.h"
 #include "Perception/AISense_Sight.h"
 #include "Perception/AISense_Hearing.h"
 #include "Perception/AISenseConfig_Sight.h"
@@ -29,8 +30,7 @@ ABVAIController::ABVAIController()
 	BVPerceptionComponent->ConfigureSense(*SightConfig);
 
 	UAISenseConfig_Hearing* HearingConfig = CreateDefaultSubobject<UAISenseConfig_Hearing>(TEXT("HearingConfig"));
-	HearingConfig->HearingRadius = HearingRadius;
-	HearingConfig->LoSHearingRadius = HearingRadius * 0.5f;
+	HearingConfig->HearingRange = HearingRadius;
 	HearingConfig->DetectionByAffiliation.bDetectEnemies = true;
 	HearingConfig->DetectionByAffiliation.bDetectFriendlies = true;
 	HearingConfig->DetectionByAffiliation.bDetectNeutrals = true;
@@ -84,24 +84,24 @@ ABVCharacterBase* ABVAIController::GetBVPawn() const
 
 UBVMoraleComponent* ABVAIController::GetMoraleComponent() const
 {
-	APawn* Pawn = GetPawn();
-	return Pawn ? Pawn->FindComponentByClass<UBVMoraleComponent>() : nullptr;
+	APawn* BVControlledPawn = GetPawn();
+	return BVControlledPawn ? BVControlledPawn->FindComponentByClass<UBVMoraleComponent>() : nullptr;
 }
 
 bool ABVAIController::IsCivilianPawn() const
 {
-	const ABVCharacterBase* Pawn = GetBVPawn();
-	return Pawn && Pawn->TeamId == EBVTeam::Civilian;
+	const ABVCharacterBase* BVControlledPawn = GetBVPawn();
+	return BVControlledPawn && BVControlledPawn->TeamId == EBVTeam::Civilian;
 }
 
-const FGenericTeamId& ABVAIController::GetGenericTeamId() const
+FGenericTeamId ABVAIController::GetGenericTeamId() const
 {
 	return TeamId;
 }
 
-void ABVAIController::SetGenericTeamId(const FGenericTeamId& TeamID)
+void ABVAIController::SetGenericTeamId(const FGenericTeamId& NewTeamID)
 {
-	TeamId = TeamID;
+	TeamId = NewTeamID;
 }
 
 bool ABVAIController::IsHostileTowards(const AActor* Other) const
@@ -150,7 +150,7 @@ void ABVAIController::SetAIState(EBVAIState NewState)
 	}
 	CurrentState = NewState;
 	OnAIStateChanged.Broadcast(NewState);
-	UE_LOG(LogBVAI, Verbose, TEXT("BV AI %s -> %d"), GetName(), (int32)NewState);
+	UE_LOG(LogBVAI, Verbose, TEXT("BV AI %s -> %d"), *GetName(), (int32)NewState);
 }
 
 void ABVAIController::SetFollowTarget(AActor* NewTarget, const FVector& WorldOffset)
@@ -165,9 +165,9 @@ void ABVAIController::SetFollowTarget(AActor* NewTarget, const FVector& WorldOff
 
 void ABVAIController::SetSquadOrder(EBVSquadOrder Order, AActor* FocusActor)
 {
-	if (ABVCharacterBase* Pawn = GetBVPawn())
+	if (ABVCharacterBase* BVControlledPawn = GetBVPawn())
 	{
-		if (Pawn->IsIncapacitated())
+		if (BVControlledPawn->IsIncapacitated())
 		{
 			return;
 		}
@@ -214,23 +214,23 @@ void ABVAIController::CommandInvestigatePoint(const FVector& Point)
 void ABVAIController::StartFleeMovement(const FVector& ThreatLocation)
 {
 	UWorld* World = GetWorld();
-	APawn* Pawn = GetPawn();
-	if (!World || !Pawn)
+	APawn* BVControlledPawn = GetPawn();
+	if (!World || !BVControlledPawn)
 	{
 		return;
 	}
 	FVector RandomPoint;
-	if (UNavigationSystemV1::GetRandomReachablePointInRadius(World, Pawn->GetActorLocation(), 900.0f, RandomPoint))
+	if (UNavigationSystemV1::K2_GetRandomReachablePointInRadius(World, BVControlledPawn->GetActorLocation(), RandomPoint, 900.0f))
 	{
 		// Prefer a destination away from the threat.
 		const FVector Away = (RandomPoint - ThreatLocation);
-		if (Away.Size() > (Pawn->GetActorLocation() - ThreatLocation).Size())
+		if (Away.Size() > (BVControlledPawn->GetActorLocation() - ThreatLocation).Size())
 		{
 			MoveToLocation(RandomPoint, 80.0f);
 			return;
 		}
 	}
-	MoveToLocation(Pawn->GetActorLocation() + (Pawn->GetActorLocation() - ThreatLocation).GetSafeNormal() * 700.0f, 80.0f);
+	MoveToLocation(BVControlledPawn->GetActorLocation() + (BVControlledPawn->GetActorLocation() - ThreatLocation).GetSafeNormal() * 700.0f, 80.0f);
 }
 
 void ABVAIController::CommandFleeFrom(const FVector& ThreatLocation)
@@ -252,13 +252,13 @@ void ABVAIController::CommandSurrender()
 	StopMovement();
 	ClearFocus(EAIFocusPriority::Gameplay);
 	SetAIState(EBVAIState::Surrendering);
-	if (ABVCharacterBase* Pawn = GetBVPawn())
+	if (ABVCharacterBase* BVControlledPawn = GetBVPawn())
 	{
-		if (UBVWeaponComponent* Weapons = Pawn->FindComponentByClass<UBVWeaponComponent>())
+		if (UBVWeaponComponent* Weapons = BVControlledPawn->FindComponentByClass<UBVWeaponComponent>())
 		{
 			Weapons->DropCurrentWeapon(true);
 		}
-		if (UBVLocalizedDamageComponent* Damage = Pawn->GetDamageComponent())
+		if (UBVLocalizedDamageComponent* Damage = BVControlledPawn->GetDamageComponent())
 		{
 			Damage->SetSurrendered(true);
 		}
@@ -326,50 +326,50 @@ bool ABVAIController::HasLineOfSightTo(AActor* Target) const
 	{
 		return false;
 	}
-	const APawn* Pawn = GetPawn();
+	const APawn* BVControlledPawn = GetPawn();
 	UWorld* World = GetWorld();
-	if (!Pawn || !World)
+	if (!BVControlledPawn || !World)
 	{
 		return false;
 	}
-	const FVector Eye = Pawn->GetActorLocation() + FVector(0.0, 0.0, 70.0);
+	const FVector Eye = BVControlledPawn->GetActorLocation() + FVector(0.0, 0.0, 70.0);
 	const FVector TargetPoint = Target->GetActorLocation() + FVector(0.0, 0.0, 70.0);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BVAISight), false);
-	Params.AddIgnoredActor(Pawn);
+	Params.AddIgnoredActor(BVControlledPawn);
 	Params.AddIgnoredActor(Target);
 	FHitResult Hit;
 	return !World->LineTraceSingleByChannel(Hit, Eye, TargetPoint, ECC_Visibility, Params);
 }
 
-void ABVAIController::HandleTargetPerceptionUpdated(FAITargetID TargetID, FTargetPerceptionUpdateData Data)
+void ABVAIController::HandleTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
-	(void)TargetID;
+
 	if (CurrentState == EBVAIState::Incapacitated || CurrentState == EBVAIState::Unconscious || CurrentState == EBVAIState::Surrendered)
 	{
 		return;
 	}
-	if (!Data.StimulusActor)
+	if (!IsValid(Actor))
 	{
 		return;
 	}
-	if (ABVCharacterBase* Pawn = GetBVPawn())
+	if (ABVCharacterBase* BVControlledPawn = GetBVPawn())
 	{
-		if (Pawn->IsIncapacitated())
+		if (BVControlledPawn->IsIncapacitated())
 		{
 			return;
 		}
 	}
 
-	const bool bSuccessful = Data.bSensedSuccessfully;
-	LastKnownStimulusLocation = Data.StimulusLocation;
+	const bool bSuccessful = Stimulus.WasSuccessfullySensed();
+	LastKnownStimulusLocation = Stimulus.StimulusLocation;
 	if (bSuccessful)
 	{
 		TimeSinceLastStimulus = 0.0f;
-		CurrentStimulusActor = Data.StimulusActor;
+		CurrentStimulusActor = Actor;
 	}
 
-	const bool bIsSight = Data.PerceptionSense != nullptr && Data.PerceptionSense->GetSenseName().ToString() == TEXT("Sight");
-	const bool bIsHearing = Data.PerceptionSense != nullptr && Data.PerceptionSense->GetSenseName().ToString() == TEXT("Hearing");
+	const bool bIsSight = Stimulus.Type == UAISense::GetSenseID<UAISense_Sight>();
+	const bool bIsHearing = Stimulus.Type == UAISense::GetSenseID<UAISense_Hearing>();
 
 	if (IsCivilianPawn())
 	{
@@ -377,30 +377,30 @@ void ABVAIController::HandleTargetPerceptionUpdated(FAITargetID TargetID, FTarge
 		{
 			if (UBVMoraleComponent* Morale = GetMoraleComponent())
 			{
-				Morale->NotifyLoudStimulus(Data.StimulusStrength);
+				Morale->NotifyLoudStimulus(Stimulus.Strength);
 			}
-			CommandFleeFrom(Data.StimulusLocation);
+			CommandFleeFrom(Stimulus.StimulusLocation);
 		}
-		else if (bSuccessful && bIsSight && !IsHostileTowards(Data.StimulusActor))
+		else if (bSuccessful && bIsSight && !IsHostileTowards(Actor))
 		{
 			SetAIState(EBVAIState::Alert);
 		}
 		return;
 	}
 
-	if (bSuccessful && bIsSight && IsHostileTowards(Data.StimulusActor))
+	if (bSuccessful && bIsSight && IsHostileTowards(Actor))
 	{
-		SetFocus(Data.StimulusActor.Get());
+		SetFocus(Actor);
 		SetAIState(EBVAIState::Engaged);
 	}
 	else if (bSuccessful && bIsHearing)
 	{
 		if (UBVMoraleComponent* Morale = GetMoraleComponent())
 		{
-			Morale->NotifyLoudStimulus(Data.StimulusStrength);
+			Morale->NotifyLoudStimulus(Stimulus.Strength);
 		}
 		SetAIState(EBVAIState::Investigating);
-		MoveToLocation(Data.StimulusLocation, 70.0f);
+		MoveToLocation(Stimulus.StimulusLocation, 70.0f);
 	}
 	else if (!bSuccessful && CurrentState == EBVAIState::Engaged)
 	{
@@ -418,17 +418,17 @@ void ABVAIController::TryAttackCurrentTarget(float DeltaSeconds)
 		return;
 	}
 	AActor* Target = CurrentStimulusActor.Get();
-	APawn* Pawn = GetPawn();
-	if (!Target || !Pawn)
+	APawn* BVControlledPawn = GetPawn();
+	if (!Target || !BVControlledPawn)
 	{
 		return;
 	}
-	const float Distance = FVector::Distance(Pawn->GetActorLocation(), Target->GetActorLocation());
+	const float Distance = FVector::Distance(BVControlledPawn->GetActorLocation(), Target->GetActorLocation());
 	if (Distance > EngageRangeCentimeters || !HasLineOfSightTo(Target))
 	{
 		return;
 	}
-	UBVWeaponComponent* Weapons = Pawn->FindComponentByClass<UBVWeaponComponent>();
+	UBVWeaponComponent* Weapons = BVControlledPawn->FindComponentByClass<UBVWeaponComponent>();
 	if (!Weapons)
 	{
 		return;
@@ -470,11 +470,11 @@ void ABVAIController::ProcessSensorTick(float DeltaSeconds)
 	if (CurrentState == EBVAIState::Following)
 	{
 		AActor* Target = FollowTargetActor.Get();
-		APawn* Pawn = GetPawn();
-		if (Target && Pawn)
+		APawn* BVControlledPawn = GetPawn();
+		if (Target && BVControlledPawn)
 		{
 			const FVector Destination = Target->GetActorLocation() + FollowWorldOffset;
-			if (FVector::Distance(Pawn->GetActorLocation(), Destination) > 140.0f)
+			if (FVector::Distance(BVControlledPawn->GetActorLocation(), Destination) > 140.0f)
 			{
 				MoveToLocation(Destination, 80.0f);
 			}

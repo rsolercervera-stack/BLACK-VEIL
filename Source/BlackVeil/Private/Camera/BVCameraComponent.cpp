@@ -60,7 +60,7 @@ void UBVCameraComponent::ApplyCameraSpring(float DeltaTime)
 	LandingOffset = FMath::Clamp(LandingOffset, -14.0f, 14.0f);
 }
 
-void UBVCameraComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FComponentTickFunction* ThisTickFunction)
+void UBVCameraComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 

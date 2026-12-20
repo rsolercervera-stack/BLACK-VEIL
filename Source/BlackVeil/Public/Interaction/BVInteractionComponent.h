@@ -4,7 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "BVInteractionComponent.generated.h"
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnBVInteractionFocusChanged, FText, Prompt, bool, bHasFocus);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnBVInteractionFocusChanged, const FText&, Prompt, bool, bHasFocus);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBVInteractionProgressChanged, float, Progress01);
 
 /**
@@ -14,7 +14,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBVInteractionProgressChanged, flo
  * execute on press; timed interactions need the key held and cancel cleanly
  * when released or when focus is lost.
  */
-UCLASS(ClassGroup = (BLACK VEIL), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (BlackVeil), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class BLACKVEIL_API UBVInteractionComponent : public UActorComponent
 {
 	GENERATED_BODY()
@@ -23,7 +23,7 @@ public:
 	UBVInteractionComponent();
 
 	virtual void BeginPlay() override;
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FComponentTickFunction* ThisTickFunction) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Interaction")
 	bool TryBeginInteract();

@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AIController.h"
-#include "Perception/AISenseTypes.h"
+#include "Perception/AIPerceptionTypes.h"
 #include "GenericTeamAgentInterface.h"
 #include "Core/BVTypes.h"
 #include "Damage/BVHitInfo.h"
@@ -35,8 +35,8 @@ public:
 
 	// IGenericTeamAgentInterface (via AController)
 	virtual ETeamAttitude::Type GetTeamAttitudeTowards(const AActor& Other) const override;
-	virtual const FGenericTeamId& GetGenericTeamId() const override;
-	virtual void SetGenericTeamId(const FGenericTeamId& TeamID) override;
+	virtual FGenericTeamId GetGenericTeamId() const override;
+	virtual void SetGenericTeamId(const FGenericTeamId& NewTeamID) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|AI")
 	void SetAIState(EBVAIState NewState);
@@ -111,7 +111,7 @@ private:
 	FGenericTeamId TeamId = FGenericTeamId(2);
 
 	UFUNCTION()
-	void HandleTargetPerceptionUpdated(FAITargetID TargetID, FTargetPerceptionUpdateData Data);
+	void HandleTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
 
 	UFUNCTION()
 	void HandlePawnDamaged(FBVHitInfo HitInfo, EBVRegionState ResultingState);
@@ -125,8 +125,6 @@ private:
 	UFUNCTION()
 	void HandleMoraleSurrenderRequested();
 
-	UFUNCTION()
-	void HandleSquadOrderChanged(EBVSquadOrder Order, AActor* FocusActor);
 
 	bool IsHostileTowards(const AActor* Other) const;
 	bool IsCivilianPawn() const;

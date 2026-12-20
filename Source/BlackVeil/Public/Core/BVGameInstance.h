@@ -15,12 +15,12 @@ class UBVMissionDefinition;
  * and the rotating save-slot counter.
  */
 UCLASS(Blueprintable, BlueprintType)
-class BLACKVEIL_API ABVGameInstance : public UGameInstance
+class BLACKVEIL_API UBVGameInstance : public UGameInstance
 {
 	GENERATED_BODY()
 
 public:
-	ABVGameInstance();
+	UBVGameInstance();
 
 	virtual void Init() override;
 

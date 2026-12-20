@@ -12,7 +12,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBVStaminaChanged, float, Stamina0
  * a latch: once stamina hits zero the character is exhausted until stamina
  * recovers above the re-enable threshold, which prevents sprint flicker.
  */
-UCLASS(ClassGroup = (BLACK VEIL), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (BlackVeil), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class BLACKVEIL_API UBVCharacterConditionComponent : public UActorComponent
 {
 	GENERATED_BODY()

@@ -14,12 +14,18 @@
 
 namespace
 {
-	UTextBlock* MakeLabel(UWidgetTree* Tree, UWidget* Parent, const TCHAR* Name, const FText& Text, int32 FontSize, FLinearColor Color)
+	UTextBlock* MakeLabel(UWidgetTree* Tree, UVerticalBox* Parent, const TCHAR* Name, const FText& Text, int32 FontSize, FLinearColor Color)
 	{
-		UTextBlock* Block = Tree->ConstructWidget<UTextBlock>(Parent, FName(Name));
+		UTextBlock* Block = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(Name));
+		if (Parent)
+		{
+			Parent->AddChildToVerticalBox(Block);
+		}
 		Block->SetText(Text);
 		Block->SetColorAndOpacity(FSlateColor(Color));
-		Block->SetFontSize(FontSize);
+		FSlateFontInfo LabelFont = Block->GetFont();
+		LabelFont.Size = FontSize;
+		Block->SetFont(LabelFont);
 		return Block;
 	}
 
@@ -45,6 +51,12 @@ namespace
 	}
 }
 
+void UBVDeveloperMenuWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	BuildLayout();
+}
+
 void UBVDeveloperMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -58,12 +70,12 @@ void UBVDeveloperMenuWidget::BuildLayout()
 	{
 		return;
 	}
-	bLayoutBuilt = true;
+	// Layout marked as built after successful construction.
 
 	UCanvasPanel* Canvas = WidgetTree->RootWidget ? Cast<UCanvasPanel>(WidgetTree->RootWidget) : nullptr;
 	if (!Canvas)
 	{
-		Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(TEXT("BVDevCanvas"));
+		Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(TEXT("BVDevCanvas")));
 		WidgetTree->RootWidget = Canvas;
 	}
 	if (!Canvas)
@@ -72,7 +84,8 @@ void UBVDeveloperMenuWidget::BuildLayout()
 		return;
 	}
 
-	UBorder* Panel = WidgetTree->ConstructWidget<UBorder>(Canvas, TEXT("BVDevPanel"));
+	UBorder* Panel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(TEXT("BVDevPanel")));
+	Canvas->AddChildToCanvas(Panel);
 	Panel->SetBrushColor(FLinearColor(0.015f, 0.015f, 0.02f, 0.94f));
 	if (Panel->Slot)
 	{
@@ -86,7 +99,7 @@ void UBVDeveloperMenuWidget::BuildLayout()
 		}
 	}
 
-	UVerticalBox* Box = WidgetTree->ConstructWidget<UVerticalBox>(Panel, TEXT("BVDevBox"));
+	UVerticalBox* Box = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), FName(TEXT("BVDevBox")));
 	Panel->SetContent(Box);
 
 	const FLinearColor White(1.0f, 1.0f, 1.0f, 1.0f);
@@ -106,23 +119,34 @@ void UBVDeveloperMenuWidget::BuildLayout()
 	BodyText->SetAutoWrapText(true);
 	AddBoxPadding(BodyText, 10.0f);
 
-	struct FButtonSpec { const TCHAR* Label; void (UBVDeveloperMenuWidget::*Handler)(); };
+	struct FButtonSpec { const TCHAR* Label; };
 	const FButtonSpec Buttons[] = {
-		{ TEXT("Crear personaje de prueba"), &UBVDeveloperMenuWidget::HandleSpawnClicked },
-		{ TEXT("Reiniciar personajes de prueba"), &UBVDeveloperMenuWidget::HandleResetCharactersClicked },
-		{ TEXT("Reiniciar laboratorio"), &UBVDeveloperMenuWidget::HandleResetLabClicked },
-		{ TEXT("Reiniciar estado corporal del jugador"), &UBVDeveloperMenuWidget::HandleResetPlayerBodyClicked },
-		{ TEXT("Camara lenta: 1.00x"), &UBVDeveloperMenuWidget::HandleSlowMotionClicked },
-		{ TEXT("Camara libre: OFF"), &UBVDeveloperMenuWidget::HandleFreeCameraClicked },
-		{ TEXT("Cerrar (F1)"), &UBVDeveloperMenuWidget::HandleCloseClicked }
+		{ TEXT("Crear personaje de prueba") },
+		{ TEXT("Reiniciar personajes de prueba") },
+		{ TEXT("Reiniciar laboratorio") },
+		{ TEXT("Reiniciar estado corporal del jugador") },
+		{ TEXT("Camara lenta: 1.00x") },
+		{ TEXT("Camara libre: OFF") },
+		{ TEXT("Cerrar (F1)") }
 	};
 
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Buttons); ++Index)
 	{
-		UButton* Button = WidgetTree->ConstructWidget<UButton>(Box, FName(*FString::Printf(TEXT("BVDevButton_%d"), Index)));
-		UTextBlock* ButtonText = MakeLabel(WidgetTree, Button, TEXT("Label"), FText::FromString(Buttons[Index].Label), 18, White);
+		UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), FName(*FString::Printf(TEXT("BVDevButton_%d"), Index)));
+		Box->AddChildToVerticalBox(Button);
+		UTextBlock* ButtonText = MakeLabel(WidgetTree, nullptr, *FString::Printf(TEXT("BVDevButtonLabel_%d"), Index), FText::FromString(Buttons[Index].Label), 18, White);
 		Button->SetContent(ButtonText);
-		Button->OnClicked.AddDynamic(this, Buttons[Index].Handler);
+		switch (Index)
+		{
+		case 0: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleSpawnClicked); break;
+		case 1: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleResetCharactersClicked); break;
+		case 2: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleResetLabClicked); break;
+		case 3: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleResetPlayerBodyClicked); break;
+		case 4: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleSlowMotionClicked); break;
+		case 5: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleFreeCameraClicked); break;
+		case 6: Button->OnClicked.AddDynamic(this, &UBVDeveloperMenuWidget::HandleCloseClicked); break;
+		default: break;
+		}
 		AddBoxPadding(Button, 8.0f);
 
 		if (Index == 4)
@@ -135,8 +159,10 @@ void UBVDeveloperMenuWidget::BuildLayout()
 		}
 	}
 
-	USpacer* Spacer = WidgetTree->ConstructWidget<USpacer>(Box, TEXT("BVDevSpacer"));
+	USpacer* Spacer = WidgetTree->ConstructWidget<USpacer>(USpacer::StaticClass(), FName(TEXT("BVDevSpacer")));
+	Box->AddChildToVerticalBox(Spacer);
 	Spacer->SetSize(FVector2D(1.0f, 14.0f));
+	bLayoutBuilt = true;
 }
 
 void UBVDeveloperMenuWidget::UpdateButtonLabels()
@@ -273,7 +299,7 @@ void UBVDeveloperMenuWidget::HandleFreeCameraClicked()
 
 void UBVDeveloperMenuWidget::HandleCloseClicked()
 {
-	if (ABVPlayerController* PlayerController = Cast<ABVPlayerController>(GetOwningPlayerController()))
+	if (ABVPlayerController* PlayerController = Cast<ABVPlayerController>(GetOwningPlayer()))
 	{
 		PlayerController->SetDeveloperMenuVisible(false);
 	}

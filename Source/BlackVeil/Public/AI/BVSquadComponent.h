@@ -15,7 +15,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnBVSquadOrderChanged, EBVSquadOrd
  * no movement logic; each ally AIController executes its own order, which
  * keeps navigation conflicts local to each pawn.
  */
-UCLASS(ClassGroup = (BLACK VEIL), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (BlackVeil), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class BLACKVEIL_API UBVSquadComponent : public UActorComponent
 {
 	GENERATED_BODY()

@@ -1,4 +1,5 @@
 #include "Animation/BVCharacterAnimInstance.h"
+#include "Camera/BVCameraComponent.h"
 #include "Characters/BVCharacterBase.h"
 #include "Damage/BVLocalizedDamageComponent.h"
 #include "Damage/BVCharacterConditionComponent.h"
@@ -45,9 +46,9 @@ float UBVCharacterAnimInstance::MaxSeverity(EBVBodyRegion A, EBVBodyRegion B, EB
 		FMath::Max(SeverityOfState(DamageComponent->GetRegionState(B)), SeverityOfState(DamageComponent->GetRegionState(C))));
 }
 
-void UBVCharacterAnimInstance::NativeUpdateAnimation()
+void UBVCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
-	Super::NativeUpdateAnimation();
+	Super::NativeUpdateAnimation(DeltaSeconds);
 
 	ABVCharacterBase* Owner = OwnerCharacter.Get();
 	if (!Owner)
@@ -72,7 +73,8 @@ void UBVCharacterAnimInstance::NativeUpdateAnimation()
 	{
 		bIsSprinting = BvMovement->IsSprintingEffective();
 		bIsProne = BvMovement->IsProne();
-		LeanAngleDegrees = BvMovement->GetCurrentLeanDegrees();
+		const UBVCameraComponent* BVCamera = Owner->FindComponentByClass<UBVCameraComponent>();
+		LeanAngleDegrees = BVCamera ? BVCamera->GetCurrentLeanDegrees() : 0.0f;
 	}
 
 	if (AController* Controller = Owner->GetController())
@@ -81,7 +83,7 @@ void UBVCharacterAnimInstance::NativeUpdateAnimation()
 	}
 
 	const FRotator ActorRotation = Owner->GetActorRotation();
-	DirectionDegrees = FMath::FindDeltaAngle(ActorRotation.Yaw, Velocity.Rotation().Yaw);
+	DirectionDegrees = FMath::FindDeltaAngleDegrees(ActorRotation.Yaw, Velocity.Rotation().Yaw);
 
 	if (UBVLocalizedDamageComponent* Damage = DamageComponent.Get())
 	{

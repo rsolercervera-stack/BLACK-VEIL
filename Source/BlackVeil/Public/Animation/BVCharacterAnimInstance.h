@@ -22,7 +22,7 @@ class BLACKVEIL_API UBVCharacterAnimInstance : public UAnimInstance
 
 public:
 	virtual void NativeInitializeAnimation() override;
-	virtual void NativeUpdateAnimation() override;
+	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Animation")
 	void ConsumeFlinchTriggers();

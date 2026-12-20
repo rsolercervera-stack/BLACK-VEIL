@@ -25,7 +25,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnBVHitProcessed, FBVHitInfo, HitI
  * Determinism: processing the same FBVHitInfo (same EventId) twice is a no-op
  * the second time, which makes automation tests reproducible.
  */
-UCLASS(ClassGroup = (BLACK VEIL), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (BlackVeil), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class BLACKVEIL_API UBVLocalizedDamageComponent : public UActorComponent
 {
 	GENERATED_BODY()

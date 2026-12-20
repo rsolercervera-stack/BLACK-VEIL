@@ -27,7 +27,7 @@ void UBVMovementComponent::InitializeComponent()
 		{
 			StoredStandingCapsuleHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
 		}
-		StoredCrouchedHalfHeight = OwnerChar->CrouchedHalfHeight;
+		StoredCrouchedHalfHeight = GetCrouchedHalfHeight();
 	}
 }
 
@@ -79,7 +79,7 @@ bool UBVMovementComponent::IsSprintingEffective() const
 	{
 		return false;
 	}
-	const float ForwardDot = Owner->GetActorForwardVector().DotProduct(Velocity.GetSafeNormal2D());
+	const float ForwardDot = FVector::DotProduct(Owner->GetActorForwardVector(), Velocity.GetSafeNormal2D());
 	if (ForwardDot < 0.30f)
 	{
 		return false;
@@ -165,7 +165,7 @@ bool UBVMovementComponent::TryEnterProne()
 	{
 		return true;
 	}
-	OwnerChar->CrouchedHalfHeight = ProneCapsuleHalfHeight;
+	SetCrouchedHalfHeight(ProneCapsuleHalfHeight);
 	OwnerChar->Crouch(false);
 	bProne = true;
 	UE_LOG(LogBlackVeil, Verbose, TEXT("BV prone entered on %s"), *OwnerChar->GetName());
@@ -184,7 +184,7 @@ bool UBVMovementComponent::TryExitProne()
 		UE_LOG(LogBlackVeil, Log, TEXT("BV prone exit blocked: no headroom on %s"), *OwnerChar->GetName());
 		return false;
 	}
-	OwnerChar->CrouchedHalfHeight = StoredCrouchedHalfHeight;
+	SetCrouchedHalfHeight(StoredCrouchedHalfHeight);
 	OwnerChar->UnCrouch(false);
 	bProne = false;
 	return true;

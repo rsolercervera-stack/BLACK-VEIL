@@ -46,7 +46,7 @@ bool UBVMissionSubsystem::StartMission(UBVMissionDefinition* Definition)
 
 const FBVObjectiveDefinition* UBVMissionSubsystem::FindDefinition(FName ObjectiveId) const
 {
-	if (!ActiveDefinition.IsValid())
+	if (!::IsValid(ActiveDefinition.Get()))
 	{
 		return nullptr;
 	}
@@ -62,7 +62,7 @@ const FBVObjectiveDefinition* UBVMissionSubsystem::FindDefinition(FName Objectiv
 
 void UBVMissionSubsystem::RefreshAvailability()
 {
-	if (!ActiveDefinition.IsValid())
+	if (!::IsValid(ActiveDefinition.Get()))
 	{
 		return;
 	}
@@ -181,7 +181,7 @@ TArray<FName> UBVMissionSubsystem::GetActiveObjectiveIds() const
 
 FText UBVMissionSubsystem::GetCurrentObjectiveSummary() const
 {
-	if (!ActiveDefinition.IsValid())
+	if (!::IsValid(ActiveDefinition.Get()))
 	{
 		return FText::FromString(TEXT("Sin mision cargada"));
 	}
@@ -206,7 +206,7 @@ FText UBVMissionSubsystem::GetCurrentObjectiveSummary() const
 
 bool UBVMissionSubsystem::IsMissionComplete() const
 {
-	if (!ActiveDefinition.IsValid() || ActiveDefinition->Objectives.Num() == 0)
+	if (!::IsValid(ActiveDefinition.Get()) || ActiveDefinition->Objectives.Num() == 0)
 	{
 		return false;
 	}
@@ -227,7 +227,7 @@ bool UBVMissionSubsystem::IsMissionComplete() const
 
 void UBVMissionSubsystem::AnnounceIfComplete()
 {
-	if (!bMissionCompletedAnnounced && IsMissionComplete() && ActiveDefinition.IsValid())
+	if (!bMissionCompletedAnnounced && IsMissionComplete() && ::IsValid(ActiveDefinition.Get()))
 	{
 		bMissionCompletedAnnounced = true;
 		OnMissionCompleted.Broadcast(ActiveDefinition->MissionId);
@@ -251,7 +251,7 @@ void UBVMissionSubsystem::SetCheckpoint(FName CheckpointId)
 void UBVMissionSubsystem::ExportSnapshot(FBVMissionSnapshot& OutSnapshot) const
 {
 	OutSnapshot = FBVMissionSnapshot();
-	OutSnapshot.MissionId = ActiveDefinition.IsValid() ? ActiveDefinition->MissionId : NAME_None;
+	OutSnapshot.MissionId = ::IsValid(ActiveDefinition.Get()) ? ActiveDefinition->MissionId : NAME_None;
 	OutSnapshot.CheckpointId = CurrentCheckpointId;
 
 	for (const TPair<FName, EBVObjectiveState>& Pair : ObjectiveStates)

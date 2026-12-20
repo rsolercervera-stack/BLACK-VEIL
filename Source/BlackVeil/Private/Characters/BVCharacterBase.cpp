@@ -9,22 +9,20 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
-ABVCharacterBase::ABVCharacterBase()
+ABVCharacterBase::ABVCharacterBase(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UBVMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = true;
 
 	GetCapsuleComponent()->InitCapsuleSize(42.0f, 88.0f);
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Pawn"));
 
-	// Custom movement (gait/prone/stamina). ACharacter creates the movement
-	// component from this class after the constructor body runs.
-	MovementComponentClass = UBVMovementComponent::StaticClass();
 
-	USkeletalMeshComponent* Mesh = GetMesh();
-	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, -88.0f));
-	Mesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
-	Mesh->SetCollisionProfileName(TEXT("CharacterMesh"));
-	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyWhenShown;
+	USkeletalMeshComponent* CharacterMeshComp = GetMesh();
+	CharacterMeshComp->SetRelativeLocation(FVector(0.0f, 0.0f, -88.0f));
+	CharacterMeshComp->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
+	CharacterMeshComp->SetCollisionProfileName(TEXT("CharacterMesh"));
+	CharacterMeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 
 	DamageComponent = CreateDefaultSubobject<UBVLocalizedDamageComponent>(TEXT("BVLocalizedDamage"));
 	PhysicalReactionComponent = CreateDefaultSubobject<UBVPhysicalReactionComponent>(TEXT("BVPhysicalReaction"));
@@ -43,7 +41,7 @@ void ABVCharacterBase::SyncGenericTeamIdFromEnum()
 	}
 }
 
-const FGenericTeamId& ABVCharacterBase::GetGenericTeamId() const
+FGenericTeamId ABVCharacterBase::GetGenericTeamId() const
 {
 	return GenericTeamIdValue;
 }

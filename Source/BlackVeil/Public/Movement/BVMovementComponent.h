@@ -11,7 +11,7 @@
  * top of the native crouch system. Standing up is always headroom-checked.
  * Frame-rate independent: speeds are velocities, not per-frame increments.
  */
-UCLASS(ClassGroup = (BLACK VEIL), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (BlackVeil), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class BLACKVEIL_API UBVMovementComponent : public UCharacterMovementComponent
 {
 	GENERATED_BODY()

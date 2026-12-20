@@ -13,7 +13,7 @@
  * instead of fighting the engine's control-rotation update.
  * Every effect can be disabled from settings (accessibility / motion sickness).
  */
-UCLASS(ClassGroup = (BLACK VEIL), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (BlackVeil), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class BLACKVEIL_API UBVCameraComponent : public UCameraComponent
 {
 	GENERATED_BODY()
@@ -21,7 +21,7 @@ class BLACKVEIL_API UBVCameraComponent : public UCameraComponent
 public:
 	UBVCameraComponent();
 
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FComponentTickFunction* ThisTickFunction) override;
+	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Camera")
 	void SetIsAiming(bool bNewAiming) { bIsAiming = bNewAiming; }

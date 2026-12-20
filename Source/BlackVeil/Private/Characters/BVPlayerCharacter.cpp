@@ -60,7 +60,7 @@ void ABVPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (ABVGameInstance* GameInstance = Cast<ABVGameInstance>(GetGameInstance()))
+	if (UBVGameInstance* GameInstance = Cast<UBVGameInstance>(GetGameInstance()))
 	{
 		if (UBVSettingsSubsystem* SettingsSubsystem = GameInstance->GetBVSettingsSubsystem())
 		{
@@ -91,7 +91,8 @@ void ABVPlayerCharacter::BeginPlay()
 UBVSettingsSubsystem* GetSettingsSubsystem(const AActor* ActorContext)
 {
 	const UGameInstance* GameInstance = ActorContext ? ActorContext->GetGameInstance() : nullptr;
-	return GameInstance ? Cast<ABVGameInstance>(GameInstance)->GetBVSettingsSubsystem() : nullptr;
+	const UBVGameInstance* BVInstance = Cast<UBVGameInstance>(GameInstance);
+	return BVInstance ? BVInstance->GetBVSettingsSubsystem() : nullptr;
 }
 
 void ABVPlayerCharacter::ApplySettings()
@@ -203,7 +204,12 @@ void ABVPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			EnhancedInput->BindAction(LeanAction, ETriggerEvent::Completed, this, &ABVPlayerCharacter::HandleLeanCompleted);
 			EnhancedInput->BindAction(LeanAction, ETriggerEvent::Canceled, this, &ABVPlayerCharacter::HandleLeanCompleted);
 		}
-		if (InteractAction) { EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &ABVPlayerCharacter::HandleInteractStarted); }
+		if (InteractAction)
+		{
+			EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &ABVPlayerCharacter::HandleInteractStarted);
+			EnhancedInput->BindAction(InteractAction, ETriggerEvent::Completed, this, &ABVPlayerCharacter::HandleInteractCompleted);
+			EnhancedInput->BindAction(InteractAction, ETriggerEvent::Canceled, this, &ABVPlayerCharacter::HandleInteractCompleted);
+		}
 		if (FireAction)
 		{
 			EnhancedInput->BindAction(FireAction, ETriggerEvent::Started, this, &ABVPlayerCharacter::HandleFireStarted);
@@ -387,20 +393,20 @@ void ABVPlayerCharacter::HandleLook(const FInputActionValue& Value)
 	}
 	UBVSettingsSubsystem* SettingsSubsystem = GetSettingsSubsystem(this);
 	const bool bInvertPitch = SettingsSubsystem ? SettingsSubsystem->GetSettings().bInvertLookPitch : false;
-	AddYawInput(Look.X * Sensitivity);
-	AddPitchInput(Look.Y * Sensitivity * (bInvertPitch ? 1.0f : -1.0f));
+	AddControllerYawInput(Look.X * Sensitivity);
+	AddControllerPitchInput(Look.Y * Sensitivity * (bInvertPitch ? 1.0f : -1.0f));
 }
 
 void ABVPlayerCharacter::LegacyLookRight(float Value)
 {
-	AddYawInput(Value * GetLookSensitivity());
+	AddControllerYawInput(Value * GetLookSensitivity());
 }
 
 void ABVPlayerCharacter::LegacyLookForward(float Value)
 {
 	UBVSettingsSubsystem* SettingsSubsystem = GetSettingsSubsystem(this);
 	const bool bInvertPitch = SettingsSubsystem ? SettingsSubsystem->GetSettings().bInvertLookPitch : false;
-	AddPitchInput(Value * GetLookSensitivity() * (bInvertPitch ? 1.0f : -1.0f));
+	AddControllerPitchInput(Value * GetLookSensitivity() * (bInvertPitch ? 1.0f : -1.0f));
 }
 
 void ABVPlayerCharacter::HandleJumpStarted(const FInputActionValue& Value)
@@ -561,7 +567,7 @@ void ABVPlayerCharacter::HandleProneStarted(const FInputActionValue& Value)
 void ABVPlayerCharacter::HandleLean(const FInputActionValue& Value)
 {
 	// Axis1D actions carry a scalar; Axis2D lean actions carry it in X.
-	const FInputActionValueType& Type = Value.GetType();
+	const EInputActionValueType Type = Value.GetValueType();
 	if (Type == EInputActionValueType::Axis1D)
 	{
 		LeanInputValue = Value.Get<float>();
@@ -629,6 +635,15 @@ void ABVPlayerCharacter::HandleInteractStarted(const FInputActionValue& Value)
 	}
 }
 
+void ABVPlayerCharacter::HandleInteractCompleted(const FInputActionValue& Value)
+{
+	(void)Value;
+	if (InteractionComponent)
+	{
+		InteractionComponent->CancelHoldInteract();
+	}
+}
+
 void ABVPlayerCharacter::HandleFireStarted(const FInputActionValue& Value)
 {
 	(void)Value;
@@ -644,10 +659,6 @@ void ABVPlayerCharacter::HandleFireCompleted(const FInputActionValue& Value)
 	if (WeaponComponent)
 	{
 		WeaponComponent->OnTriggerReleased();
-	}
-	if (InteractionComponent)
-	{
-		InteractionComponent->CancelHoldInteract();
 	}
 }
 

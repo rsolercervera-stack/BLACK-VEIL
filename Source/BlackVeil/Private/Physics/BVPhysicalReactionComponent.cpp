@@ -97,7 +97,7 @@ void UBVPhysicalReactionComponent::ApplyClampedImpulse(const FVector& DesiredImp
 		return;
 	}
 	const FVector Clamped = DesiredImpulse.GetClampedToMaxSize(FMath::Max(1.0f, MaxImpulseMagnitude));
-	MeshComponent->AddImpulseAtLocation(Clamped, Location, Bone, false);
+	MeshComponent->AddImpulseAtLocation(Clamped, Location, Bone);
 }
 
 void UBVPhysicalReactionComponent::ReactToHit(const FBVHitInfo& HitInfo, EBVRegionState ResultingRegionState, EBVBodyGlobalState ResultingGlobalState)
@@ -194,7 +194,7 @@ bool UBVPhysicalReactionComponent::EnterFullRagdoll(const FVector& Impulse, cons
 	}
 	if (GActiveFullRagdollCount >= FMath::Max(1, MaxSimultaneousFullRagdolls))
 	{
-		UE_LOG(LogBVPhysics, Warning, TEXT("BV ragdoll budget reached (%d); falling back to stumble.", GActiveFullRagdollCount));
+		UE_LOG(LogBVPhysics, Warning, TEXT("BV ragdoll budget reached (%d); falling back to stumble."), GActiveFullRagdollCount);
 		SetReactionState(EBVPhysicsReactionState::Stumbling);
 		return false;
 	}
@@ -382,7 +382,7 @@ bool UBVPhysicalReactionComponent::ResetToAnimatedPerformingGetUpCheck()
 	// Stop simulating first, then place the capsule, then let animation own the bones again.
 	MeshComponent->SetAllBodiesSimulatePhysics(false);
 	MeshComponent->SetCollisionProfileName(TEXT("CharacterMesh"));
-	MeshComponent->SetAnimationMode(EAnimationMode::Animation);
+	MeshComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 
 	if (UCapsuleComponent* Capsule = OwnerChar->GetCapsuleComponent())
 	{
@@ -426,7 +426,7 @@ void UBVPhysicalReactionComponent::StopAllPhysicsReactions()
 	if (MeshComponent.IsValid())
 	{
 		MeshComponent->SetAllBodiesSimulatePhysics(false);
-		MeshComponent->SetAnimationMode(EAnimationMode::Animation);
+		MeshComponent->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 	}
 	if (ABVCharacterBase* OwnerChar = OwnerCharacter.Get())
 	{
@@ -439,7 +439,7 @@ void UBVPhysicalReactionComponent::StopAllPhysicsReactions()
 	SetComponentTickEnabled(false);
 }
 
-void UBVPhysicalReactionComponent::TickComponent(float DeltaTime, ELevelTick TickType, FComponentTickFunction* ThisTickFunction)
+void UBVPhysicalReactionComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 

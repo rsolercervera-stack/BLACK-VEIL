@@ -16,8 +16,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnBVWeaponEquipped, FName, WeaponI
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBVFireModeChanged, EBVFireMode, NewMode);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnBVSurfaceImpact, FVector, Location, FVector, Normal, EBVSurfaceType, Surface);
 
-DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBVWeaponFiredNative, FName, WeaponId, FVector, MuzzleLocation);
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnBVWeaponDroppedNative, FName, WeaponId);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBVWeaponFiredNative, FName, FVector);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnBVWeaponDroppedNative, FName);
 
 /**
  * Modular weapon system: one shared behaviour, data-driven definitions.
@@ -29,7 +29,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnBVWeaponDroppedNative, FName, WeaponId);
  * State machine guard: firing/reloading/switching are mutually exclusive.
  * Timers are cleared on drop/switch/destroy so no timer can outlive the weapon.
  */
-UCLASS(ClassGroup = (BLACK VEIL), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (BlackVeil), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class BLACKVEIL_API UBVWeaponComponent : public UActorComponent
 {
 	GENERATED_BODY()
@@ -39,7 +39,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FComponentTickFunction* ThisTickFunction) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
 	bool EquipSlot(int32 SlotIndex);
@@ -79,7 +79,7 @@ public:
 	bool FireAtPoint(const FVector& TargetPoint);
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
-	bool HasCurrentWeapon() const { return CurrentWeaponActor.IsValid() && CurrentDefinition.IsValid(); }
+	bool HasCurrentWeapon() const;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
 	EBVWeaponState GetWeaponState() const { return WeaponState; }

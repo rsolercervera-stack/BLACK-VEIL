@@ -6,6 +6,7 @@
 #include "Weapons/BVWeaponComponent.h"
 #include "Interaction/BVInteractionComponent.h"
 #include "AI/BVSquadComponent.h"
+#include "InputTriggers.h"
 #include "BVPlayerCharacter.generated.h"
 
 class UInputAction;
@@ -26,6 +27,7 @@ class BLACKVEIL_API ABVPlayerCharacter : public ABVCharacterBase
 
 public:
 	ABVPlayerCharacter();
+	void ApplySettings();
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;

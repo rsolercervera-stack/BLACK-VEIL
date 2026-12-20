@@ -1,7 +1,7 @@
 #include "Settings/BVSettingsSubsystem.h"
 #include "Core/BVLog.h"
 #include "Save/BVSaveGame.h"
-#include "Engine/GameUserSettings.h"
+#include "GameFramework/GameUserSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
@@ -83,9 +83,9 @@ void UBVSettingsSubsystem::ApplySettingsToGameUserSettings()
 		FMath::RoundToInt(Settings.Resolution.Y));
 
 	UserSettings->SetScreenResolution(IntResolution);
-	UserSettings->SetFullscreenMode(Settings.bFullScreen ? EWindowMode::FullScreen : EWindowMode::Windowed);
-	UserSettings->SetVSync(Settings.bVSync);
-	UserSettings->SetResolutionScaleValue(Settings.ResolutionScale);
+	UserSettings->SetFullscreenMode(Settings.bFullScreen ? EWindowMode::Fullscreen : EWindowMode::Windowed);
+	UserSettings->SetVSyncEnabled(Settings.bVSync);
+	UserSettings->SetResolutionScaleValueEx(Settings.ResolutionScale);
 	UserSettings->SetFrameRateLimit(Settings.FrameRateLimit);
 
 	if (Settings.QualityPreset < 4)

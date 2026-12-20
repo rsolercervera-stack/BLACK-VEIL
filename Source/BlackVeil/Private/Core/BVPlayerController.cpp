@@ -66,7 +66,7 @@ void ABVPlayerController::SetDeveloperMenuVisible(bool bVisible)
 	{
 		if (!DeveloperMenuWidget)
 		{
-			TSubclassOf<UBVDeveloperMenuWidget> WidgetClass = DeveloperMenuWidgetClass ? DeveloperMenuWidgetClass : UBVDeveloperMenuWidget::StaticClass();
+			TSubclassOf<UBVDeveloperMenuWidget> WidgetClass = DeveloperMenuWidgetClass ? DeveloperMenuWidgetClass.Get() : UBVDeveloperMenuWidget::StaticClass();
 			DeveloperMenuWidget = CreateWidget<UBVDeveloperMenuWidget>(this, WidgetClass);
 		}
 		if (DeveloperMenuWidget)

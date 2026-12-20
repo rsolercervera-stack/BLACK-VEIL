@@ -36,11 +36,14 @@ namespace
 		}
 	}
 
-	UTextBlock* MakeHudText(UWidgetTree* Tree, UWidget* Parent, const TCHAR* Name, int32 FontSize)
+	UTextBlock* MakeHudText(UWidgetTree* Tree, UCanvasPanel* Parent, const TCHAR* Name, int32 FontSize)
 	{
-		UTextBlock* Text = Tree->ConstructWidget<UTextBlock>(Parent, FName(Name));
+		UTextBlock* Text = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(Name));
+		Parent->AddChildToCanvas(Text);
 		Text->SetColorAndOpacity(FSlateColor(FLinearColor::White));
-		Text->SetFontSize(FontSize);
+		FSlateFontInfo HudFont = Text->GetFont();
+		HudFont.Size = FontSize;
+		Text->SetFont(HudFont);
 		Text->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return Text;
 	}
@@ -60,7 +63,7 @@ void UBVHUDWidget::BuildFallbackLayoutIfNeeded()
 	UCanvasPanel* Canvas = WidgetTree->RootWidget ? Cast<UCanvasPanel>(WidgetTree->RootWidget) : nullptr;
 	if (!Canvas)
 	{
-		Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(TEXT("BVHUDCanvas"));
+		Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(TEXT("BVHUDCanvas")));
 		WidgetTree->RootWidget = Canvas;
 	}
 	if (!Canvas)
@@ -91,7 +94,8 @@ void UBVHUDWidget::BuildFallbackLayoutIfNeeded()
 	CreatedBodyStateText = MakeHudText(WidgetTree, Canvas, TEXT("BVBodyStateText"), 16);
 	ConfigureCanvasSlot(CreatedBodyStateText, FAnchors(0.0f, 1.0f, 0.0f, 1.0f), FVector2D(0.0f, 1.0f), FVector2D(28.0f, -30.0f), FVector2D(420.0f, 26.0f));
 
-	CreatedInteractionProgressBar = WidgetTree->ConstructWidget<UProgressBar>(Canvas, TEXT("BVInteractionProgress"));
+	CreatedInteractionProgressBar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), FName(TEXT("BVInteractionProgress")));
+	Canvas->AddChildToCanvas(CreatedInteractionProgressBar);
 	CreatedInteractionProgressBar->SetVisibility(ESlateVisibility::Collapsed);
 	CreatedInteractionProgressBar->SetPercent(0.0f);
 	CreatedInteractionProgressBar->SetFillColorAndOpacity(FLinearColor(0.85f, 0.87f, 0.9f, 1.0f));
@@ -235,7 +239,7 @@ void UBVHUDWidget::PollPawnState(float DeltaSeconds)
 			SetObjectiveText(Missions->GetCurrentObjectiveSummary());
 		}
 
-		if (ABVGameInstance* GameInstance = Cast<ABVGameInstance>(World->GetGameInstance()))
+		if (UBVGameInstance* GameInstance = Cast<UBVGameInstance>(World->GetGameInstance()))
 		{
 			if (UBVSettingsSubsystem* SettingsSubsystem = GameInstance->GetBVSettingsSubsystem())
 			{

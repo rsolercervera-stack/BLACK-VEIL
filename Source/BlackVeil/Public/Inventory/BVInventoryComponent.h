@@ -9,7 +9,7 @@
  * Weapon reserve ammunition lives here; magazines live in the weapon
  * component. This separation prevents magazine duplication on reload.
  */
-UCLASS(ClassGroup = (BLACK VEIL), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (BlackVeil), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class BLACKVEIL_API UBVInventoryComponent : public UActorComponent
 {
 	GENERATED_BODY()

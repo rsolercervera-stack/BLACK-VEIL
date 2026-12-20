@@ -15,6 +15,11 @@
 #include "TimerManager.h"
 #include "Engine/World.h"
 
+bool UBVWeaponComponent::HasCurrentWeapon() const
+{
+	return ::IsValid(CurrentWeaponActor.Get()) && CurrentDefinition.IsValid();
+}
+
 UBVWeaponComponent::UBVWeaponComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
@@ -35,7 +40,7 @@ void UBVWeaponComponent::BeginPlay()
 void UBVWeaponComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearActionTimers();
-	if (CurrentWeaponActor.IsValid())
+	if (::IsValid(CurrentWeaponActor.Get()))
 	{
 		CurrentWeaponActor->Destroy();
 		CurrentWeaponActor = nullptr;
@@ -183,7 +188,7 @@ bool UBVWeaponComponent::EquipSlot(int32 SlotIndex)
 	ClearActionTimers();
 	bTriggerHeld = false;
 
-	if (CurrentWeaponActor.IsValid())
+	if (::IsValid(CurrentWeaponActor.Get()))
 	{
 		CurrentWeaponActor->Destroy();
 		CurrentWeaponActor = nullptr;
@@ -200,7 +205,7 @@ bool UBVWeaponComponent::EquipSlot(int32 SlotIndex)
 	SpawnParams.Owner = Owner;
 	SpawnParams.Instigator = Cast<APawn>(Owner);
 	CurrentWeaponActor = World->SpawnActor<ABVWeaponBase>(ABVWeaponBase::StaticClass(), Owner->GetActorLocation(), Owner->GetActorRotation(), SpawnParams);
-	if (!CurrentWeaponActor.IsValid())
+	if (!::IsValid(CurrentWeaponActor.Get()))
 	{
 		CurrentSlotIndex = INDEX_NONE;
 		CurrentDefinition = nullptr;
@@ -473,7 +478,7 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 	{
 		if (USoundBase* DrySound = Definition->DryFireSound.LoadSynchronous())
 		{
-			const FVector SoundLocation = CurrentWeaponActor.IsValid() ? CurrentWeaponActor->GetMuzzleWorldLocation() : Origin;
+			const FVector SoundLocation = ::IsValid(CurrentWeaponActor.Get()) ? CurrentWeaponActor->GetMuzzleWorldLocation() : Origin;
 			UGameplayStatics::PlaySoundAtLocation(this, DrySound, SoundLocation);
 		}
 		SetWeaponState(EBVWeaponState::Blocked);
@@ -494,7 +499,7 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 		Instance->MagazineAmmo = FMath::Max(0, Instance->MagazineAmmo - 1);
 		BroadcastAmmo();
 
-		const FVector MuzzleLocation = CurrentWeaponActor.IsValid() ? CurrentWeaponActor->GetMuzzleWorldLocation() : Origin;
+		const FVector MuzzleLocation = ::IsValid(CurrentWeaponActor.Get()) ? CurrentWeaponActor->GetMuzzleWorldLocation() : Origin;
 		if (USoundBase* FireSound = Definition->FireSound.LoadSynchronous())
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, FireSound, MuzzleLocation, FRotator::ZeroRotator, 1.0f, FMath::RandRange(0.95f, 1.05f));
@@ -525,7 +530,7 @@ bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& 
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BVWeaponFire), false);
 	Params.AddIgnoredActor(Owner);
-	if (CurrentWeaponActor.IsValid())
+	if (::IsValid(CurrentWeaponActor.Get()))
 	{
 		Params.AddIgnoredActor(CurrentWeaponActor.Get());
 	}
@@ -593,8 +598,7 @@ bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& 
 			Hit.GetComponent()->AddImpulseAtLocation(
 				Direction.GetClampedToMaxSize(1.0f) * CurrentDefinition->ImpactImpulseStrength,
 				Hit.ImpactPoint,
-				NAME_None,
-				false);
+				NAME_None);
 		}
 	}
 	return true;
@@ -630,7 +634,7 @@ bool UBVWeaponComponent::StartReload()
 
 	if (USoundBase* ReloadSound = Definition->ReloadSound.LoadSynchronous())
 	{
-		const FVector SoundLocation = CurrentWeaponActor.IsValid() ? CurrentWeaponActor->GetMuzzleWorldLocation() : GetOwner()->GetActorLocation();
+		const FVector SoundLocation = ::IsValid(CurrentWeaponActor.Get()) ? CurrentWeaponActor->GetMuzzleWorldLocation() : GetOwner()->GetActorLocation();
 		UGameplayStatics::PlaySoundAtLocation(this, ReloadSound, SoundLocation);
 	}
 
@@ -719,7 +723,7 @@ EBVFireMode UBVWeaponComponent::GetCurrentFireMode() const
 void UBVWeaponComponent::ToggleFlashlight()
 {
 	FBVWeaponInstanceState* Instance = GetCurrentInstance();
-	if (!Instance || !CurrentWeaponActor.IsValid())
+	if (!Instance || !::IsValid(CurrentWeaponActor.Get()))
 	{
 		return;
 	}
@@ -733,7 +737,7 @@ void UBVWeaponComponent::DropCurrentWeapon(bool bSimulateDrop)
 	bTriggerHeld = false;
 
 	const FName DroppedId = GetCurrentWeaponId();
-	if (CurrentWeaponActor.IsValid())
+	if (::IsValid(CurrentWeaponActor.Get()))
 	{
 		if (bSimulateDrop)
 		{
@@ -824,7 +828,7 @@ void UBVWeaponComponent::ApplyRecoil()
 
 void UBVWeaponComponent::UpdateViewmodelTransform(float DeltaTime)
 {
-	if (!bAttachedToCamera || !CurrentWeaponActor.IsValid() || !CurrentDefinition.IsValid())
+	if (!bAttachedToCamera || !::IsValid(CurrentWeaponActor.Get()) || !CurrentDefinition.IsValid())
 	{
 		return;
 	}
@@ -841,8 +845,8 @@ void UBVWeaponComponent::UpdateViewmodelTransform(float DeltaTime)
 		const FRotator ControlRotation = OwnerPawn->GetController()->GetControlRotation();
 		if (bHasLastControlRotation)
 		{
-			const float YawDelta = FMath::FindDeltaAngle(LastControlRotation.Yaw, ControlRotation.Yaw);
-			const float PitchDelta = FMath::FindDeltaAngle(LastControlRotation.Pitch, ControlRotation.Pitch);
+			const float YawDelta = FMath::FindDeltaAngleDegrees(LastControlRotation.Yaw, ControlRotation.Yaw);
+			const float PitchDelta = FMath::FindDeltaAngleDegrees(LastControlRotation.Pitch, ControlRotation.Pitch);
 			const FVector SwayTarget(
 				0.0f,
 				FMath::Clamp(-YawDelta * 0.06f, -2.0f, 2.0f),
@@ -859,7 +863,7 @@ void UBVWeaponComponent::UpdateViewmodelTransform(float DeltaTime)
 	CurrentWeaponActor->SetActorRelativeRotation(Definition->ViewmodelRotation + FRotator(SwayOffset.Z * 1.5f, SwayOffset.Y * 1.5f, 0.0f));
 }
 
-void UBVWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FComponentTickFunction* ThisTickFunction)
+void UBVWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 

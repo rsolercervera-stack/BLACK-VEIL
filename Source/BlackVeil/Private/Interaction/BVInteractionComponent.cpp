@@ -132,7 +132,7 @@ void UBVInteractionComponent::CancelHoldInteract()
 	}
 }
 
-void UBVInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickType, FComponentTickFunction* ThisTickFunction)
+void UBVInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 

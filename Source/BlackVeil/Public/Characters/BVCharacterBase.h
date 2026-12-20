@@ -28,12 +28,12 @@ class BLACKVEIL_API ABVCharacterBase : public ACharacter, public IBVDamageableIn
 	GENERATED_BODY()
 
 public:
-	ABVCharacterBase();
+	ABVCharacterBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual void BeginPlay() override;
 
 	// IGenericTeamAgentInterface: exposes EBVTeam to AI perception affiliation tests.
-	virtual const FGenericTeamId& GetGenericTeamId() const override;
+	virtual FGenericTeamId GetGenericTeamId() const override;
 	virtual void SetGenericTeamId(const FGenericTeamId& TeamID) override;
 	virtual ETeamAttitude::Type GetTeamAttitudeTowards(const AActor& Other) const override;
 
@@ -93,6 +93,9 @@ protected:
 	bool bMovementDisabledByBody = false;
 
 	float StandingCapsuleHalfHeight = 88.0f;
+
+	FGenericTeamId GenericTeamIdValue = FGenericTeamId(0);
+	void SyncGenericTeamIdFromEnum();
 
 	UFUNCTION()
 	void HandleBodyIncapacitated(EBVBodyRegion CausingRegion);

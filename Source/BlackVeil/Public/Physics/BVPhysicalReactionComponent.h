@@ -37,7 +37,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnBVHitFlinch, EBVBodyRegion, Regi
  * All impulses are clamped. Bodies are velocity-checked for NaN and settled
  * bodies stop being a gameplay blocker (Grounded state) instead of vibrating.
  */
-UCLASS(ClassGroup = (BLACK VEIL), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (BlackVeil), BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class BLACKVEIL_API UBVPhysicalReactionComponent : public UActorComponent
 {
 	GENERATED_BODY()
@@ -47,7 +47,7 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FComponentTickFunction* ThisTickFunction) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Physics")
 	void ReactToHit(const FBVHitInfo& HitInfo, EBVRegionState ResultingRegionState, EBVBodyGlobalState ResultingGlobalState);

@@ -14,7 +14,7 @@
  * testable in isolation. Run with: Automation RunTests BLACK VEIL
  */
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVLocalizedDamageTest, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, "BLACK VEIL.Damage.LocalizedBodyStates")
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVLocalizedDamageTest, "BLACK VEIL.Damage.LocalizedBodyStates", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FBVLocalizedDamageTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
@@ -60,7 +60,7 @@ bool FBVLocalizedDamageTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVRegionProfileTest, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, "BLACK VEIL.Damage.RegionProfileMapping")
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVRegionProfileTest, "BLACK VEIL.Damage.RegionProfileMapping", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FBVRegionProfileTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
@@ -79,7 +79,7 @@ bool FBVRegionProfileTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVInventoryTest, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, "BLACK VEIL.Inventory.NoNegativeAmmo")
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVInventoryTest, "BLACK VEIL.Inventory.NoNegativeAmmo", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FBVInventoryTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
@@ -97,7 +97,7 @@ bool FBVInventoryTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVMoraleTest, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, "BLACK VEIL.AI.MoraleThresholds")
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVMoraleTest, "BLACK VEIL.AI.MoraleThresholds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FBVMoraleTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;
