@@ -59,6 +59,134 @@ function Get-BVFreeGB {
     return [math]::Round($drive.Free / 1GB, 1)
 }
 
+function Get-BVAssetCacheDir {
+    # Official local cache: BV_ASSET_CACHE wins, then %LOCALAPPDATA%, then a
+    # project-local fallback (never used on the owner's Windows PC).
+    param([string]$ProjectRoot = "")
+    if ($env:BV_ASSET_CACHE) { return $env:BV_ASSET_CACHE }
+    if ($env:LOCALAPPDATA) { return (Join-Path $env:LOCALAPPDATA "BlackVeilAssetCache") }
+    if ($ProjectRoot) { return (Join-Path $ProjectRoot "Tools\Assets\cache\downloads") }
+    return (Join-Path $PSScriptRoot "..\Assets\cache\downloads")
+}
+
+function Get-BVLogStem {
+    param([string]$LogFile)
+    if ($LogFile -like "*.log") { return $LogFile.Substring(0, $LogFile.Length - 4) }
+    return $LogFile
+}
+
+function Format-BVProcessArgument {
+    param([string]$Argument)
+    if ($null -eq $Argument) { return '""' }
+    if ($Argument -eq "") { return '""' }
+    if ($Argument -match '[\s"]') {
+        return '"' + ($Argument -replace '"', '\"') + '"'
+    }
+    return $Argument
+}
+
+function Invoke-BVExternalProcess {
+    <# Runs a process with SEPARATE stdout/stderr files (never two writers on
+       one file) and prints a heartbeat while it runs. Returns the real exit
+       code. Stdout/stderr paths are also exposed in $global:BVLast* vars. #>
+    param(
+        [string]$FilePath,
+        [string[]]$Arguments = @(),
+        [string]$StdoutLogFile = "",
+        [string]$StderrLogFile = "",
+        [string]$Label = "",
+        [string]$WorkingDirectory = "",
+        [int]$HeartbeatSeconds = 15
+    )
+    if (-not $FilePath) { throw "Invoke-BVExternalProcess: FilePath vacio" }
+    if (-not $StdoutLogFile) { $StdoutLogFile = [System.IO.Path]::GetTempFileName() }
+    if (-not $StderrLogFile) { $StderrLogFile = [System.IO.Path]::GetTempFileName() }
+    foreach ($logPath in @($StdoutLogFile, $StderrLogFile)) {
+        $parent = Split-Path $logPath -Parent
+        if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    }
+    $global:BVLastStdoutLog = $StdoutLogFile
+    $global:BVLastStderrLog = $StderrLogFile
+    $argString = (@($Arguments) | ForEach-Object { Format-BVProcessArgument -Argument ([string]$_) }) -join " "
+    if ($Label) { Write-Host "[BV] $Label" -ForegroundColor DarkCyan }
+    Write-Host "[BV]   stdout: $StdoutLogFile"
+    Write-Host "[BV]   stderr: $StderrLogFile"
+    $startParams = @{
+        FilePath = $FilePath
+        ArgumentList = $argString
+        RedirectStandardOutput = $StdoutLogFile
+        RedirectStandardError = $StderrLogFile
+        PassThru = $true
+    }
+    if ($WorkingDirectory) { $startParams.WorkingDirectory = $WorkingDirectory }
+    $proc = Start-Process @startParams
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $lastBeat = 0
+    while (-not $proc.HasExited) {
+        Start-Sleep -Seconds 2
+        $proc.Refresh()
+        $elapsed = [int]$watch.Elapsed.TotalSeconds
+        if ($HeartbeatSeconds -gt 0 -and ($elapsed - $lastBeat) -ge $HeartbeatSeconds) {
+            $lastBeat = $elapsed
+            Write-Host "[BV] ... $Label en curso (${elapsed}s, pid $($proc.Id))" -ForegroundColor DarkGray
+        }
+    }
+    $proc.WaitForExit()
+    $watch.Stop()
+    $code = $proc.ExitCode
+    if ($null -eq $code) { $code = -1 }
+    if ($Label) { Write-Host "[BV] $Label terminado codigo $code en $([math]::Round($watch.Elapsed.TotalSeconds,1))s" }
+    return $code
+}
+
+function Get-BVFileSha256 {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return "" }
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Get-BVFingerprint {
+    <# Stable fingerprint of a set of input files (relative path + SHA256).
+       Used by the stage state file so -Resume skips only still-valid work. #>
+    param(
+        [string]$ProjectRoot,
+        [string[]]$RelativePaths = @()
+    )
+    $builder = New-Object System.Text.StringBuilder
+    foreach ($relative in $RelativePaths) {
+        if (-not $relative) { continue }
+        $full = Join-Path $ProjectRoot $relative
+        $hash = Get-BVFileSha256 -Path $full
+        [void]$builder.AppendLine("$relative|$hash")
+    }
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($builder.ToString())
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha.ComputeHash($bytes)
+    } finally {
+        $sha.Dispose()
+    }
+    return (($digest | ForEach-Object { $_.ToString("x2") }) -join "")
+}
+
+function Read-BVStageState {
+    param([string]$Path)
+    if ((Test-Path -LiteralPath $Path -PathType Leaf)) {
+        try { return (Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json) } catch { return $null }
+    }
+    return $null
+}
+
+function Save-BVStageState {
+    param(
+        [string]$Path,
+        [object]$State
+    )
+    $parent = Split-Path $Path -Parent
+    if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    $State | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Path -Encoding UTF8
+}
+
 function Find-BVPython {
     param([string]$EngineRoot = "")
     $pythonCmd = Get-Command python -ErrorAction SilentlyContinue
@@ -77,20 +205,30 @@ function Invoke-BVPythonScript {
     param(
         [hashtable]$Python,
         [string[]]$Arguments,
-        [string]$LogFile = ""
+        [string]$LogFile = "",
+        [string]$Label = ""
     )
     $allArgs = @()
     if ($Python.Prefix) { $allArgs += $Python.Prefix }
     $allArgs += $Arguments
-    if ($LogFile) {
-        & $Python.Exe @allArgs 2>&1 | Tee-Object -FilePath $LogFile | Out-Null
-    } else {
+    if (-not $LogFile) {
         & $Python.Exe @allArgs
+        return $LASTEXITCODE
     }
-    return $LASTEXITCODE
+    $stem = Get-BVLogStem -LogFile $LogFile
+    $stderrFile = $stem + ".stderr.log"
+    $labelText = $Label
+    if (-not $labelText) { $labelText = "Python: $(Split-Path $Arguments[0] -Leaf)" }
+    $code = Invoke-BVExternalProcess -FilePath $Python.Exe -Arguments $allArgs `
+        -StdoutLogFile $LogFile -StderrLogFile $stderrFile -Label $labelText
+    return $code
 }
 
 function Invoke-BVEditorPython {
+    <# Seamless three-stream editor run: PowerShell stdout -> $LogFile,
+       stderr -> <stem>.stderr.log, Unreal -abslog -> <stem>.abs.log.
+       Never two writers on the same file (that produced the old *_2.log).
+       Returns the real UnrealEditor-Cmd exit code. #>
     param(
         [string]$EngineRoot,
         [string]$ProjectFile,
@@ -99,21 +237,28 @@ function Invoke-BVEditorPython {
         [string]$LogFile
     )
     $editorCmd = Join-Path $EngineRoot "Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+    $stem = Get-BVLogStem -LogFile $LogFile
+    $stdoutFile = $LogFile
+    $stderrFile = $stem + ".stderr.log"
+    $absLogFile = $stem + ".abs.log"
+    $global:BVLastAbsLog = $absLogFile
     $arguments = @(
-        "`"$ProjectFile`"",
+        $ProjectFile,
         "-run=pythonscript",
-        "`"-script=$ScriptPath`"",
+        "-script=$ScriptPath",
         $Mode,
         "-unattended", "-nopause", "-nosplash",
         "-NullRHI", "-NoSound",
         "-stdout", "-FullStdOutLogOutput",
         "-DisablePlugins=AndroidFileServer",
-        "`"-abslog=$LogFile`""
+        "-abslog=$absLogFile"
     )
-    Write-Host "[BV] Editor Python: $ScriptPath $Mode" -ForegroundColor DarkCyan
-    Write-Host "[BV] Log: $LogFile"
-    & $editorCmd @arguments 2>&1 | Tee-Object -FilePath $LogFile | Out-Null
-    return $LASTEXITCODE
+    $label = "Editor Python $Mode $(Split-Path $ScriptPath -Leaf)"
+    Write-Host "[BV] $label" -ForegroundColor DarkCyan
+    Write-Host "[BV]   abslog: $absLogFile"
+    $code = Invoke-BVExternalProcess -FilePath $editorCmd -Arguments $arguments `
+        -StdoutLogFile $stdoutFile -StderrLogFile $stderrFile -Label $label
+    return $code
 }
 
 function New-BVPhaseRecord {
@@ -129,8 +274,12 @@ function New-BVPhaseRecord {
 function Invoke-BVPhase {
     param(
         [hashtable]$Record,
-        [scriptblock]$Body
+        [scriptblock]$Body,
+        [string]$DisplayName = ""
     )
+    $shown = $Record.name
+    if ($DisplayName) { $shown = $DisplayName }
+    Write-Host "[BV] INICIO $shown" -ForegroundColor Cyan
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         $detail = & $Body
@@ -143,12 +292,15 @@ function Invoke-BVPhase {
     }
     $watch.Stop()
     $Record.duration_s = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+    Write-Host "[BV] FIN $shown -> $($Record.status) ($($Record.duration_s)s)" -ForegroundColor DarkCyan
     return $Record
 }
 
 function Backup-BVContent {
     param([string]$ProjectRoot)
-    $backupBase = Join-Path $env:LOCALAPPDATA "BlackVeilBackups"
+    $backupBase = ""
+    if ($env:LOCALAPPDATA) { $backupBase = Join-Path $env:LOCALAPPDATA "BlackVeilBackups" }
+    else { $backupBase = Join-Path $ProjectRoot "Saved\BlackVeilBackups" }
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
     $backupDir = Join-Path $backupBase $stamp
     New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
@@ -226,9 +378,9 @@ function Write-BVReport {
     $logDir = Join-Path $ProjectRoot ("Tools\Logs\vertical-slice")
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    $jsonPath = Join-Path $logDir "$Tag-$stamp.json"
-    $txtPath = Join-Path $logDir "$Tag-$stamp.txt"
-    $shortPath = Join-Path $logDir "$Tag-$stamp.short.txt"
+    $jsonPath = Join-Path $logDir "$Tag-${stamp}.json"
+    $txtPath = Join-Path $logDir "$Tag-${stamp}.txt"
+    $shortPath = Join-Path $logDir "$Tag-${stamp}.short.txt"
     $Data.report_json = $jsonPath
     $Data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $jsonPath -Encoding UTF8
 
@@ -249,6 +401,8 @@ function Write-BVReport {
     $txt += ("Descargas/verificacion de assets: {0}" -f $Data.assets_result)
     $txt += ("Copia de seguridad: {0}" -f $Data.backup_path)
     $txt += ("Logs: {0}" -f $Data.logs_path)
+    if ($Data.diagnostic_path) { $txt += ("Diagnostico: {0}" -f $Data.diagnostic_path) }
+    if ($Data.stage_state_path) { $txt += ("Estado de fases: {0}" -f $Data.stage_state_path) }
     $txt += ("Siguiente paso: {0}" -f $Data.next_step)
     $txt -join "`r`n" | Set-Content -LiteralPath $txtPath -Encoding UTF8
 
@@ -277,14 +431,17 @@ function Get-BVGitCommit {
     if (-not $git) { return "unknown (git no encontrado)" }
     Push-Location $ProjectRoot
     try {
-        $sha = & $git.Source rev-parse --short HEAD 2>$null
+        $sha = & $git.Source rev-parse HEAD 2>$null
         if ($LASTEXITCODE -eq 0 -and $sha) { return $sha.Trim() }
     } catch { }
-    Pop-Location
+    finally { Pop-Location }
     return "unknown"
 }
 
 Export-ModuleMember -Function Get-BVProjectRoot, Get-BVEngineVersion, Find-BVEngineRoot, `
-    Test-BVEditorRunning, Get-BVFreeGB, Find-BVPython, Invoke-BVPythonScript, `
-    Invoke-BVEditorPython, New-BVPhaseRecord, Invoke-BVPhase, Backup-BVContent, `
-    Restore-BVBackup, Get-BVShortReport, Write-BVReport, Get-BVProjectVersion, Get-BVGitCommit
+    Test-BVEditorRunning, Get-BVFreeGB, Get-BVAssetCacheDir, Get-BVLogStem, `
+    Format-BVProcessArgument, Invoke-BVExternalProcess, Get-BVFileSha256, `
+    Get-BVFingerprint, Read-BVStageState, Save-BVStageState, Find-BVPython, `
+    Invoke-BVPythonScript, Invoke-BVEditorPython, New-BVPhaseRecord, Invoke-BVPhase, `
+    Backup-BVContent, Restore-BVBackup, Get-BVShortReport, Write-BVReport, `
+    Get-BVProjectVersion, Get-BVGitCommit
