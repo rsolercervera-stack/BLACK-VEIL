@@ -62,10 +62,10 @@ if ($SkipEditor) {
         New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
         $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
         $logFile = Join-Path $logsDir "discover-characters-${stamp}.log"
-        $code = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
+        $res = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
             -ScriptPath (Join-Path $root "Tools\Editor\bv_discover_character_assets.py") `
-            -Mode "DISCOVER" -LogFile $logFile
-        $editorStatus = "editor exit=$code log=$logFile"
+            -Mode "DISCOVER" -LogFile $logFile -TimeoutSeconds 900
+        $editorStatus = "editor $(Format-BVProcessOutcome -Result $res) log=$logFile"
         Write-Host "[BV] Editor: $editorStatus"
     }
 }

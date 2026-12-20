@@ -38,8 +38,10 @@ if ($EngineRoot) { $setupArgs += @("-EngineRoot", $EngineRoot) }
 if ($SkipTests) { $setupArgs += "-SkipTests" }
 
 Write-Host "=== BLACK VEIL - Verificacion vertical slice ===" -ForegroundColor Cyan
-$code = Invoke-BVExternalProcess -FilePath $psExe -Arguments $setupArgs `
+$res = Invoke-BVExternalProcess -FilePath $psExe -Arguments $setupArgs `
     -StdoutLogFile (Join-Path $logsDir "verify-only-${stamp}.log") `
     -StderrLogFile (Join-Path $logsDir "verify-only-${stamp}.stderr.log") `
-    -Label "VerifyVerticalSlice (VerifyOnly)" -WorkingDirectory $root
-exit $code
+    -Label "VerifyVerticalSlice (VerifyOnly)" -WorkingDirectory $root -TimeoutSeconds 1800
+if ($res.ExitCodeAvailable) { exit ([int]$res.ExitCode) }
+Write-Host "[BV] Verificacion sin codigo de salida disponible ($($res.ExecutionStatus)); se propaga 1 (desconocido nunca es exito)." -ForegroundColor Red
+exit 1

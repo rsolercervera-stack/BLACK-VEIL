@@ -88,11 +88,19 @@ $editorExe = Join-Path $engine "Engine\Binaries\Win64\UnrealEditor.exe"
 Write-Host "=== BLACK VEIL - Lanzando $mapLabel (DX12) ===" -ForegroundColor Cyan
 Write-Host "Motor: $engine"
 Write-Host "Mapa:  $mapToOpen"
-$argumentList = @(
-    "`"$uproject`"",
-    $mapToOpen,
-    "-dx12", "-NoP4", "-NoLiveCoding",
-    "-DisablePlugins=AndroidFileServer"
-)
-Start-Process -FilePath $editorExe -ArgumentList $argumentList
+# El editor grafico interactivo NO se espera con el ejecutor (sigue vivo tras
+# este script) ni se lee su ExitCode: arranque directo con Process.Start y
+# UseShellExecute, con el mismo formateo de argumentos del ejecutor central.
+$launchInfo = New-Object System.Diagnostics.ProcessStartInfo
+$launchInfo.FileName = $editorExe
+$launchInfo.Arguments = ((@($uproject, $mapToOpen, "-dx12", "-NoP4", "-NoLiveCoding", "-DisablePlugins=AndroidFileServer") |
+    ForEach-Object { Format-BVProcessArgument -Argument ([string]$_) }) -join " ")
+$launchInfo.UseShellExecute = $true
+try {
+    $launchProc = [System.Diagnostics.Process]::Start($launchInfo)
+    Write-Host "[BV] Unreal Editor lanzado (pid $($launchProc.Id)) en $mapLabel. Este script termina sin esperar al editor."
+} catch {
+    Write-Host "[BV] No se pudo lanzar Unreal Editor: $($_.Exception.Message)" -ForegroundColor Red
+    exit 12
+}
 exit 0

@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Orquestador por fases del vertical slice de BLACK VEIL (session 002).
+  Orquestador por fases del vertical slice de BLACK VEIL (session 003).
   Fases: 01 Environment, 02 Backup, 03 StaticValidation, 04 ResolveAssets,
   05 DownloadAssets, 06 ProceduralTextures, 07 ProceduralAudio, 08 Build,
   09 ImportTextures, 10 GenerateMaterials, 11 ImportAudio,
@@ -31,7 +31,8 @@ param(
     [switch]$Resume,
     [switch]$Repair,
     [switch]$DiagnoseOnly,
-    [switch]$Launch
+    [switch]$Launch,
+    [string]$RunId = ""
 )
 $ErrorActionPreference = "Stop"
 
@@ -42,6 +43,9 @@ $uproject = Join-Path $root "BlackVeil.uproject"
 $logsDir = Join-Path $root "Tools\Logs\vertical-slice"
 New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
 $runStamp = Get-Date -Format "yyyyMMdd-HHmmss"
+if (-not $RunId) { $RunId = "BV-$runStamp-" + [Guid]::NewGuid().ToString("N").Substring(0, 8) }
+$runId = $RunId
+$env:BV_RUN_ID = $runId
 $statePath = Join-Path $logsDir "stage-state.json"
 $diagnosticTxt = Join-Path $root "Tools\Logs\BV_LastDiagnostic.txt"
 
@@ -52,6 +56,12 @@ $script:assetsResult = "not-run"
 $script:buildResult = "not-run"
 $script:testsResult = "not-run"
 $script:backupPath = ""
+$script:failedStageId = ""
+$script:failedNativeExit = $null
+$script:failedExecStatus = ""
+$script:failedStageLogs = $null
+$script:diagnosticExit = $null
+$script:diagnosticExecStatus = "no-run"
 
 $report = [ordered]@{
     date = (Get-Date).ToString("o")
@@ -70,6 +80,14 @@ $report = [ordered]@{
     diagnostic_path = $diagnosticTxt
     stage_state_path = $statePath
     next_step = ""
+    run_id = $runId
+    run_stamp = $runStamp
+    pipeline_exit_code = $null
+    failed_stage = ""
+    failed_native_exit_code = $null
+    failed_execution_status = ""
+    diagnostic_exit_code = $null
+    diagnostic_execution_status = "no-run"
 }
 
 $STAGES = @(
@@ -301,31 +319,95 @@ function Add-PhaseRecord {
     return $record
 }
 
+function Assert-BVProcOk {
+    <# Fails the current stage unless the executor result is a real success
+       (started, completed, exit code available and 0, no timeout). Stashes
+       the native code/status/log paths for the report and the diagnostic. #>
+    param($Result, [string]$What)
+    if ($null -eq $Result) {
+        $script:failedExecStatus = "ProcessExecutionFailed"
+        throw "$What sin objeto de resultado del ejecutor (inesperado)"
+    }
+    if (-not (Test-BVProcessSucceeded -Result $Result)) {
+        $script:failedNativeExit = $Result.ExitCode
+        $script:failedExecStatus = $Result.ExecutionStatus
+        $script:failedStageLogs = @{ stdout = $Result.StdOutPath; stderr = $Result.StdErrPath }
+        throw "$What fallo: $(Format-BVProcessOutcome -Result $Result); stdout=$($Result.StdOutPath); stderr=$($Result.StdErrPath); $($Result.ErrorMessage)"
+    }
+}
+
+function Get-BVReportOrThrow {
+    param([string]$Relative, [string]$What)
+    $full = Join-Path $root $Relative
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+        $script:failedExecStatus = "OutputValidationFailed"
+        throw "$What: falta el informe $Relative (el proceso termino sin escribirlo)"
+    }
+    try { return (Get-Content -LiteralPath $full -Raw | ConvertFrom-Json) }
+    catch {
+        $script:failedExecStatus = "OutputValidationFailed"
+        throw "$What: informe $Relative ilegible: $($_.Exception.Message)"
+    }
+}
+
+function Assert-BVReportCondition {
+    param([bool]$Ok, [string]$Message, $NativeCode)
+    if (-not $Ok) {
+        $script:failedExecStatus = "OutputValidationFailed"
+        $script:failedNativeExit = $NativeCode
+        throw $Message
+    }
+}
+
 function Stop-WithReport {
     param([int]$Code, [string]$NextStep)
     $report.next_step = $NextStep
-    $report.result = "failed (codigo $Code)"
+    $report.result = "failed (pipeline codigo $Code)"
+    $report.pipeline_exit_code = $Code
+    $report.failed_stage = $script:failedStageId
+    $report.failed_native_exit_code = $script:failedNativeExit
+    $report.failed_execution_status = $script:failedExecStatus
     $report.build_result = $script:buildResult
     $report.tests_result = $script:testsResult
     $report.assets_result = $script:assetsResult
     $report.backup_path = $script:backupPath
-    Write-BVReport -ProjectRoot $root -Data $report -Tag "vertical-slice" | Out-Null
+
+    # El diagnostico recibe punteros EXACTOS y nunca sustituye el codigo del
+    # pipeline: DiagnosticExitCode viaja separado en el informe.
     $diagScript = Join-Path $PSScriptRoot "DiagnoseBlackVeil.ps1"
     if ((Test-Path -LiteralPath $diagScript -PathType Leaf) -and -not $DiagnoseOnly) {
         Write-Host "[BV] Generando diagnostico automatico..." -ForegroundColor Yellow
         $psExe = (Get-Command powershell -ErrorAction SilentlyContinue).Source
         if (-not $psExe) { $psExe = Join-Path $PSHOME "powershell.exe" }
+        $diagArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $diagScript,
+            "-ProjectRoot", $root, "-NoClipboard", "-RunId", $runId,
+            "-FailedStage", [string]$script:failedStageId,
+            "-PipelineExitCode", [string]$Code,
+            "-NextStep", $NextStep)
+        if ($null -ne $script:failedNativeExit) { $diagArgs += @("-NativeExitCode", [string]$script:failedNativeExit) }
+        if ($script:failedExecStatus) { $diagArgs += @("-ExecutionStatus", [string]$script:failedExecStatus) }
+        if ($null -ne $script:failedStageLogs) {
+            $diagArgs += @("-StageLog", [string]$script:failedStageLogs["stdout"],
+                           "-StageErrLog", [string]$script:failedStageLogs["stderr"])
+            $absCandidate = (Get-BVLogStem -LogFile ([string]$script:failedStageLogs["stdout"])) + ".abs.log"
+            if (Test-Path -LiteralPath $absCandidate -PathType Leaf) { $diagArgs += @("-AbsLog", $absCandidate) }
+        }
         try {
-            $diagCode = Invoke-BVExternalProcess -FilePath $psExe `
-                -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $diagScript, "-ProjectRoot", $root, "-NoClipboard") `
+            $diagRes = Invoke-BVExternalProcess -FilePath $psExe -Arguments $diagArgs `
                 -StdoutLogFile (Join-Path $logsDir "diagnose-${runStamp}.log") `
                 -StderrLogFile (Join-Path $logsDir "diagnose-${runStamp}.stderr.log") `
-                -Label "DiagnoseBlackVeil"
-            Write-Host "[BV] Diagnostico: $diagnosticTxt (exit $diagCode)" -ForegroundColor Cyan
+                -Label "DiagnoseBlackVeil" -TimeoutSeconds 300
+            $script:diagnosticExit = $diagRes.ExitCode
+            $script:diagnosticExecStatus = $diagRes.ExecutionStatus
+            Write-Host "[BV] Diagnostico: $diagnosticTxt (DiagnosticExitCode=$($diagRes.ExitCode) $($diagRes.ExecutionStatus))" -ForegroundColor Cyan
         } catch {
-            Write-Host "[BV] No se pudo generar el diagnostico: $($_.Exception.Message)" -ForegroundColor Yellow
+            $script:diagnosticExecStatus = "ProcessExecutionFailed"
+            Write-Host "[BV] No se pudo generar el diagnostico: $($_.Exception.Message) (el codigo del pipeline sigue siendo $Code)" -ForegroundColor Yellow
         }
     }
+    $report.diagnostic_exit_code = $script:diagnosticExit
+    $report.diagnostic_execution_status = $script:diagnosticExecStatus
+    Write-BVReport -ProjectRoot $root -Data $report -Tag "vertical-slice" | Out-Null
     exit $Code
 }
 
@@ -337,16 +419,17 @@ function Invoke-BVStage {
     $num = [int]$Stage.Num
     $id = [string]$Stage.Id
     $record = Add-PhaseRecord -Id $id
-    $prefix = "[{0:D2}/{1}] {2}" -f $num, $TOTAL_STAGES, $Stage.Title
+    $prefix = "[{0:D2}/{1}] {2}" -f $num, $TOTAL_STAGES, $id
     if (-not (Test-BVStageSelected -Num $num)) {
         $record.status = "skipped"
         $record.detail = "fuera de la seleccion (FromStage/OnlyStage/VerifyOnly)"
+        Write-Host "$prefix ... SKIPPED" -ForegroundColor DarkGray
         return $record
     }
     if ($DryRun -and $id -ne "Environment") {
         $record.status = "skipped"
         $record.detail = "DryRun"
-        Write-Host "$prefix -> SKIPPED (DryRun)"
+        Write-Host "$prefix ... SKIPPED (DryRun)" -ForegroundColor DarkGray
         return $record
     }
     $forced = ($Repair -and ($id -in $REPAIR_FORCED))
@@ -357,27 +440,42 @@ function Invoke-BVStage {
             if ($currentFp -eq $previous.fingerprint -and (Test-BVStageFresh -Id $id)) {
                 $record.status = "ok"
                 $record.detail = "Resume-skip: entradas validas (sin repetir)"
-                Write-Host "$prefix -> OK (resume-skip)"
+                Write-Host "$prefix ... OK (resume-skip)" -ForegroundColor Green
                 return $record
             }
         }
     }
+    $script:failedNativeExit = $null
+    $script:failedExecStatus = ""
+    $script:failedStageLogs = $null
     Write-Host ""
-    Write-Host "$prefix ..." -ForegroundColor Cyan
-    Invoke-BVPhase -Record $record -Body $Body -DisplayName ("[{0:D2}/{1}] {2}" -f $num, $TOTAL_STAGES, $id) | Out-Null
+    Write-Host "$prefix ... RUNNING" -ForegroundColor Cyan
+    Invoke-BVPhase -Record $record -Body $Body -DisplayName $prefix | Out-Null
     if ($record.detail -like "SKIPPED:*") {
         $record.status = "skipped"
         $record.detail = $record.detail.Substring(8)
+        Write-Host "$prefix ... SKIPPED ($($record.detail))" -ForegroundColor DarkGray
         return $record
     }
-    if ($record.status -eq "ok" -and ($id -in $RESUMABLE)) {
-        $script:stageState.stages[$id] = @{
-            status = "ok"
-            fingerprint = (Get-BVStageFingerprint -Id $id)
-            detail = [string]$record.detail
-            finished = (Get-Date).ToString("o")
+    if ($record.status -eq "ok") {
+        Write-Host "$prefix ... OK ($($record.duration_s)s)" -ForegroundColor Green
+        if ($record.detail) { Write-Host "    $($record.detail)" -ForegroundColor DarkGray }
+        if ($id -in $RESUMABLE) {
+            $script:stageState.stages[$id] = @{
+                status = "ok"
+                fingerprint = (Get-BVStageFingerprint -Id $id)
+                detail = [string]$record.detail
+                finished = (Get-Date).ToString("o")
+            }
+            Save-BVStageStateLocal
         }
-        Save-BVStageStateLocal
+    } else {
+        $record.native_exit_code = $script:failedNativeExit
+        $record.execution_status = $script:failedExecStatus
+        $script:failedStageId = $id
+        $codeText = "UNAVAILABLE"
+        if ($null -ne $script:failedNativeExit) { $codeText = [string]$script:failedNativeExit }
+        Write-Host "$prefix ... FAILED (native=$codeText $($script:failedExecStatus)) ($($record.duration_s)s)" -ForegroundColor Red
     }
     return $record
 }
@@ -443,15 +541,19 @@ if ($DiagnoseOnly) {
     }
     $psExe = (Get-Command powershell -ErrorAction SilentlyContinue).Source
     if (-not $psExe) { $psExe = Join-Path $PSHOME "powershell.exe" }
-    $diagCode = Invoke-BVExternalProcess -FilePath $psExe `
-        -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $diagScript, "-ProjectRoot", $root) `
+    $diagRes = Invoke-BVExternalProcess -FilePath $psExe `
+        -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $diagScript, "-ProjectRoot", $root,
+            "-RunId", $runId, "-NoClipboard") `
         -StdoutLogFile (Join-Path $logsDir "diagnose-only-${runStamp}.log") `
         -StderrLogFile (Join-Path $logsDir "diagnose-only-${runStamp}.stderr.log") `
-        -Label "DiagnoseBlackVeil"
-    exit $diagCode
+        -Label "DiagnoseBlackVeil" -TimeoutSeconds 300
+    if ($diagRes.ExitCodeAvailable) { exit ([int]$diagRes.ExitCode) }
+    Write-Host "[BV] DiagnoseBlackVeil sin codigo de salida disponible ($($diagRes.ExecutionStatus)); se propaga 1 (desconocido nunca es 0)." -ForegroundColor Red
+    exit 1
 }
 
-Write-Host "=== BLACK VEIL - Setup vertical slice (session 002, fases) ===" -ForegroundColor Cyan
+Write-Host "=== BLACK VEIL - Setup vertical slice (session 003, fases) ===" -ForegroundColor Cyan
+Write-Host "RunId: $runId"
 Write-Host "Proyecto: $root"
 Write-Host "Cache de assets: $script:cacheDir"
 if ($DryRun) { Write-Host "MODO DryRun" -ForegroundColor Yellow }
@@ -482,8 +584,13 @@ $recEnv = Invoke-BVStage $STAGES[0] {
     $gitCmd = Get-Command git -ErrorAction SilentlyContinue
     if (-not $gitCmd) { Write-Host "[BV] Aviso: git no encontrado." -ForegroundColor Yellow }
     else {
-        $null = & $gitCmd.Source lfs version 2>$null
-        if ($LASTEXITCODE -ne 0) { Write-Host "[BV] Aviso: Git LFS no disponible; no se tocan los .uasset locales." -ForegroundColor Yellow }
+        $lfsLog = Join-Path $logsDir "01-git-lfs-${runStamp}.log"
+        $lfsRes = Invoke-BVExternalProcess -FilePath $gitCmd.Source -Arguments @("lfs", "version") `
+            -StdoutLogFile $lfsLog -StderrLogFile ((Get-BVLogStem -LogFile $lfsLog) + ".stderr.log") `
+            -NoTail -Quiet -HeartbeatSeconds 0 -WorkingDirectory $root -TimeoutSeconds 60
+        if (-not (Test-BVProcessSucceeded -Result $lfsRes)) {
+            Write-Host "[BV] Aviso: Git LFS no disponible ($(Format-BVProcessOutcome -Result $lfsRes)); no se tocan los .uasset locales." -ForegroundColor Yellow
+        }
     }
     "UE $($report.engine_version) en $script:engine; libre ${freeGB} GB; python OK; commit $($report.git_commit)"
 }
@@ -498,29 +605,25 @@ $python = $script:python
 # ================= 02 Backup =================
 $recBackup = Invoke-BVStage $STAGES[1] {
     if ($Resume) {
-        $backupBase = ""
-        if ($env:LOCALAPPDATA) { $backupBase = Join-Path $env:LOCALAPPDATA "BlackVeilBackups" }
-        else { $backupBase = Join-Path $root "Saved\BlackVeilBackups" }
-        $today = Get-Date -Format "yyyyMMdd*"
-        $existing = Get-ChildItem -Path $backupBase -Directory -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -like $today } | Sort-Object Name -Descending | Select-Object -First 1
-        if ($existing) {
-            $script:backupPath = $existing.FullName
-            return "SKIPPED:Copia reutilizada (Resume): $($existing.FullName)"
+        $reusable = Find-BVReusableBackup -ProjectRoot $root
+        if ($reusable) {
+            $script:backupPath = $reusable
+            return "SKIPPED:Copia reutilizada verificada (integridad SHA256 + cobertura total del contenido actual): $reusable"
         }
+        Write-Host "[BV] Ninguna copia existente cubre el contenido actual (integridad/cobertura); se crea una nueva antes de modificar nada." -ForegroundColor Yellow
     }
     $script:backupPath = Backup-BVContent -ProjectRoot $root
-    "Copia en $script:backupPath"
+    "Copia creada: $script:backupPath"
 }
 Assert-StageOk $recBackup 11 "No se pudo crear la copia de seguridad; revisa el diagnostico y reejecuta."
 $report.backup_path = $script:backupPath
 
 # ================= 03 StaticValidation =================
 $recStatic = Invoke-BVStage $STAGES[2] {
-    $code = Invoke-BVPythonScript -Python $python -Arguments @((Join-Path $root "Tools\Validation\validate_project.py")) `
-        -LogFile (New-BVRunLog "03-static-validation") -Label "Validacion estatica"
-    if ($code -ne 0) { throw "Validador estatico codigo $code. Ver Tools\Logs\vertical-slice\03-static-validation-${runStamp}.log" }
-    "OK"
+    $res = Invoke-BVPythonScript -Python $python -Arguments @((Join-Path $root "Tools\Validation\validate_project.py")) `
+        -LogFile (New-BVRunLog "03-static-validation") -Label "Validacion estatica" -TimeoutSeconds 300
+    Assert-BVProcOk $res "Validador estatico"
+    "OK (exit 0)"
 }
 Assert-StageOk $recStatic 12 "Corrige los fallos del validador estatico y reejecuta (Resume continua donde fallo)."
 
@@ -533,16 +636,19 @@ $recResolve = Invoke-BVStage $STAGES[3] {
         if (Test-Path -LiteralPath $resolvedPath -PathType Leaf) { return "Offline: resolved.json reutilizado; imagenes en cache=$cacheImages" }
         return "Offline: sin resolved.json; ImportTextures escaneara la cache (imagenes=$cacheImages)"
     }
-    $code = Invoke-BVPythonScript -Python $python -Arguments @(
+    $res = Invoke-BVPythonScript -Python $python -Arguments @(
         (Join-Path $assetsDir "resolve_assets.py"),
         "--manifest", (Join-Path $assetsDir "asset_manifest.json"),
-        "--out", $resolvedPath) -LogFile (New-BVRunLog "04-resolve-assets") -Label "ResolveAssets (API PolyHaven)"
-    if ($code -ne 0) {
+        "--out", $resolvedPath) -LogFile (New-BVRunLog "04-resolve-assets") -Label "ResolveAssets (API PolyHaven)" -TimeoutSeconds 600
+    if (-not (Test-BVProcessSucceeded -Result $res)) {
         if ($cacheImages -gt 0 -or (Test-Path -LiteralPath $resolvedPath -PathType Leaf)) {
-            Write-Host "[BV] Aviso: resolve fallo (codigo $code) pero hay cache/resolved previo; se continua." -ForegroundColor Yellow
-            return "Resolve con aviso (codigo $code); cache reutilizada imagenes=$cacheImages"
+            Write-Host "[BV] Aviso: resolve fallo ($(Format-BVProcessOutcome -Result $res)) pero hay cache/resolved previo; se continua." -ForegroundColor Yellow
+            return "Resolve con aviso ($(Format-BVProcessOutcome -Result $res)); cache reutilizada imagenes=$cacheImages"
         }
-        throw "resolve_assets.py codigo $code sin cache previa. Revisa red/API PolyHaven."
+        $script:failedNativeExit = $res.ExitCode
+        $script:failedExecStatus = $res.ExecutionStatus
+        $script:failedStageLogs = @{ stdout = $res.StdOutPath; stderr = $res.StdErrPath }
+        throw "resolve_assets.py fallo ($(Format-BVProcessOutcome -Result $res)) sin cache previa. Revisa red/API PolyHaven."
     }
     "OK resolved=$resolvedPath cache_previa=$cacheImages"
 }
@@ -563,34 +669,37 @@ $recDownload = Invoke-BVStage $STAGES[4] {
         return "SKIPPED:P" + "ara: SkipDownloads/Offline no descarga; cache=$cached imagenes, staged=$staged (copiadas $copied)"
     }
     if (-not (Test-Path -LiteralPath $resolvedPath -PathType Leaf)) {
-        $codeR = Invoke-BVPythonScript -Python $python -Arguments @(
+        $resR = Invoke-BVPythonScript -Python $python -Arguments @(
             (Join-Path $assetsDir "resolve_assets.py"),
             "--manifest", (Join-Path $assetsDir "asset_manifest.json"),
-            "--out", $resolvedPath) -LogFile (New-BVRunLog "05-resolve-assets-extra") -Label "ResolveAssets (extra)"
-        if ($codeR -ne 0) { throw "resolve_assets.py codigo $codeR (necesario antes de descargar)." }
+            "--out", $resolvedPath) -LogFile (New-BVRunLog "05-resolve-assets-extra") -Label "ResolveAssets (extra)" -TimeoutSeconds 600
+        Assert-BVProcOk $resR "resolve_assets.py (extra)"
     }
-    $codeD = Invoke-BVPythonScript -Python $python -Arguments @(
+    $resD = Invoke-BVPythonScript -Python $python -Arguments @(
         (Join-Path $assetsDir "download_assets.py"),
         "--resolved", $resolvedPath,
         "--cache", $script:cacheDir,
-        "--max-total-gb", [string]$MaxDownloadGB) -LogFile (New-BVRunLog "05-download-assets") -Label "DownloadAssets (PolyHaven CC0)"
+        "--max-total-gb", [string]$MaxDownloadGB) -LogFile (New-BVRunLog "05-download-assets") -Label "DownloadAssets (PolyHaven CC0)" -TimeoutSeconds 1800
     $copied = Copy-BVResolvedToDownloads
     $cached = Get-BVImageCount -Dir $script:cacheDir
-    if ($codeD -ne 0) {
+    if (-not (Test-BVProcessSucceeded -Result $resD)) {
         if ($cached -gt 0) {
-            Write-Host "[BV] Aviso: descarga con fallos (codigo $codeD) pero hay cache reutilizable ($cached). Se continua; ImportTextures importara lo disponible." -ForegroundColor Yellow
+            Write-Host "[BV] Aviso: descarga con fallos ($(Format-BVProcessOutcome -Result $resD)) pero hay cache reutilizable ($cached). Se continua; ImportTextures importara lo disponible." -ForegroundColor Yellow
             $script:assetsResult = "descarga parcial (cache=$cached)"
-            return "Descarga parcial (codigo $codeD); cache=$cached imagenes utilizables"
+            return "Descarga parcial ($(Format-BVProcessOutcome -Result $resD)); cache=$cached imagenes utilizables"
         }
-        throw "download_assets.py codigo $codeD sin cache utilizable."
+        $script:failedNativeExit = $resD.ExitCode
+        $script:failedExecStatus = $resD.ExecutionStatus
+        $script:failedStageLogs = @{ stdout = $resD.StdOutPath; stderr = $resD.StdErrPath }
+        throw "download_assets.py fallo ($(Format-BVProcessOutcome -Result $resD)) sin cache utilizable."
     }
-    $codeV = Invoke-BVPythonScript -Python $python -Arguments @(
+    $resV = Invoke-BVPythonScript -Python $python -Arguments @(
         (Join-Path $assetsDir "verify_assets.py"),
         "--manifest", (Join-Path $assetsDir "asset_manifest.json"),
         "--resolved", $resolvedPath,
         "--cache", $script:cacheDir,
-        "--require-downloaded") -LogFile (New-BVRunLog "05-verify-assets") -Label "VerifyAssets (md5)"
-    if ($codeV -ne 0) { throw "verify_assets.py codigo $codeV (integridad/licencias). Ver log 05-verify-assets." }
+        "--require-downloaded") -LogFile (New-BVRunLog "05-verify-assets") -Label "VerifyAssets (md5)" -TimeoutSeconds 600
+    Assert-BVProcOk $resV "verify_assets.py (integridad/licencias)" 
     $script:assetsResult = "ok (cache=$cached staged=$(Get-BVImageCount -Dir (Join-Path $assetsDir 'Downloads')))"
     "CC0 descargados/verificados en $script:cacheDir (staged=$copied)"
 }
@@ -598,18 +707,18 @@ Assert-StageOk $recDownload 15 "Revisa los logs 05-*; puedes continuar con -Offl
 
 # ================= 06 ProceduralTextures =================
 $recProcTex = Invoke-BVStage $STAGES[5] {
-    $code = Invoke-BVPythonScript -Python $python -Arguments @((Join-Path $root "Tools\Assets\generate_procedural_textures.py")) `
-        -LogFile (New-BVRunLog "06-procedural-textures") -Label "Texturas procedurales"
-    if ($code -ne 0) { throw "generate_procedural_textures codigo $code" }
+    $res = Invoke-BVPythonScript -Python $python -Arguments @((Join-Path $root "Tools\Assets\generate_procedural_textures.py")) `
+        -LogFile (New-BVRunLog "06-procedural-textures") -Label "Texturas procedurales" -TimeoutSeconds 600
+    Assert-BVProcOk $res "generate_procedural_textures"
     "OK ($(Get-BVImageCount -Dir (Join-Path $root 'Tools\Assets\Generated\Textures')) PNG)"
 }
 Assert-StageOk $recProcTex 16 "Revisa el log 06-procedural-textures y reejecuta con -Resume."
 
 # ================= 07 ProceduralAudio =================
 $recProcAudio = Invoke-BVStage $STAGES[6] {
-    $code = Invoke-BVPythonScript -Python $python -Arguments @((Join-Path $root "Tools\Audio\generate_provisional_audio.py")) `
-        -LogFile (New-BVRunLog "07-procedural-audio") -Label "Audio procedural"
-    if ($code -ne 0) { throw "generate_provisional_audio codigo $code" }
+    $res = Invoke-BVPythonScript -Python $python -Arguments @((Join-Path $root "Tools\Audio\generate_provisional_audio.py")) `
+        -LogFile (New-BVRunLog "07-procedural-audio") -Label "Audio procedural" -TimeoutSeconds 600
+    Assert-BVProcOk $res "generate_provisional_audio" 
     $wavDir = Join-Path $root "Tools\Audio\Generated"
     $count = if (Test-Path -LiteralPath $wavDir -PathType Container) { @(Get-ChildItem -LiteralPath $wavDir -File -Filter "*.wav").Count } else { 0 }
     "OK ($count WAV)"
@@ -625,16 +734,20 @@ $recBuild = Invoke-BVStage $STAGES[7] {
     $buildBat = Join-Path $engine "Engine\Build\BatchFiles\Build.bat"
     $buildLog = New-BVRunLog "08-build-editor"
     $cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
-    $code = Invoke-BVExternalProcess -FilePath $cmdExe `
-        -Arguments @("/c", $buildBat, "BlackVeilEditor", "Win64", "Development", "-Project=$uproject", "-WaitMutex", "-NoHotReload", "-MaxParallelActions=3") `
+    # cmd.exe /c exige la forma ""ruta con espacios\Build.bat" args" (comillas exteriores).
+    $rawBuildArgs = '/c ""' + $buildBat + '" BlackVeilEditor Win64 Development "-Project=' + $uproject + '" -WaitMutex -NoHotReload -MaxParallelActions=3'
+    $res = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $rawBuildArgs `
         -StdoutLogFile $buildLog -StderrLogFile ((Get-BVLogStem -LogFile $buildLog) + ".stderr.log") `
-        -Label "Compilacion BlackVeilEditor" -WorkingDirectory $root
-    if ($code -ne 0) {
+        -Label "Compilacion BlackVeilEditor" -WorkingDirectory $root -TimeoutSeconds 1800
+    if (-not (Test-BVProcessSucceeded -Result $res)) {
         $firstErrors = Select-String -Path $buildLog, ((Get-BVLogStem -LogFile $buildLog) + ".stderr.log") `
             -Pattern "error C|error :|fatal error|LNK[0-9]+" -ErrorAction SilentlyContinue | Select-Object -First 5
         foreach ($line in $firstErrors) { Write-Host $line.Line -ForegroundColor Red }
         $script:buildResult = "failed"
-        throw "Compilacion BlackVeilEditor fallo con codigo $code. Log: $buildLog"
+        $script:failedNativeExit = $res.ExitCode
+        $script:failedExecStatus = $res.ExecutionStatus
+        $script:failedStageLogs = @{ stdout = $res.StdOutPath; stderr = $res.StdErrPath }
+        throw "Compilacion BlackVeilEditor fallo: $(Format-BVProcessOutcome -Result $res). Log: $buildLog"
     }
     $script:buildResult = "ok"
     "BlackVeilEditor OK (log: $buildLog)"
@@ -643,86 +756,91 @@ Assert-StageOk $recBuild 20 "Pega el primer error del log 08-build-editor al age
 
 # ================= 09 ImportTextures =================
 $recImpTex = Invoke-BVStage $STAGES[8] {
-    $code = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
+    $res = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
         -ScriptPath (Join-Path $root "Tools\Editor\bv_import_textures.py") -Mode "IMPORT" `
-        -LogFile (New-BVRunLog "09-import-textures")
-    if ($code -ne 0) { throw "bv_import_textures IMPORT codigo $code. Revisa 09-import-textures-${runStamp}.abs.log" }
-    $reportPath = Join-Path $root "Saved\BVTextureReport.json"
-    $detail = "Texturas importadas"
-    if (Test-Path -LiteralPath $reportPath -PathType Leaf) {
-        try {
-            $payload = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
-            $detail = "Reales=$($payload.real_count) procedurales=$($payload.procedural_count) (Saved\BVTextureReport.json)"
-        } catch { }
-    }
-    $detail
+        -LogFile (New-BVRunLog "09-import-textures") -TimeoutSeconds 1200
+    Assert-BVProcOk $res "bv_import_textures IMPORT"
+    $payload = Get-BVReportOrThrow -Relative "Saved\BVTextureReport.json" -What "bv_import_textures IMPORT"
+    $realCount = [int]$payload.real_count
+    $procCount = [int]$payload.procedural_count
+    Assert-BVReportCondition -Ok (($realCount + $procCount) -gt 0) `
+        -Message "bv_import_textures IMPORT: BVTextureReport.json sin texturas (reales=0 procedurales=0); revisa cache y abslog 09-import-textures." -NativeCode $res.ExitCode
+    $cacheImagesNow = Get-BVImageCount -Dir $script:cacheDir
+    Assert-BVReportCondition -Ok (-not ($cacheImagesNow -gt 0 -and $realCount -eq 0)) `
+        -Message "bv_import_textures IMPORT: hay $cacheImagesNow imagenes CC0 en cache pero real_count=0; las reales NO se prefirieron (Saved\BVTextureReport.json)." -NativeCode $res.ExitCode
+    "Reales=$realCount procedurales=$procCount (Saved\BVTextureReport.json)"
 }
 Assert-StageOk $recImpTex 21 "Revisa el abslog 09-import-textures y ejecuta DiagnoseBlackVeil.ps1."
 
 # ================= 10 GenerateMaterials =================
 $recMats = Invoke-BVStage $STAGES[9] {
-    $code = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
+    $res = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
         -ScriptPath (Join-Path $root "Tools\Editor\bv_generate_materials.py") -Mode "UPSERT" `
-        -LogFile (New-BVRunLog "10-generate-materials")
-    if ($code -ne 0) { throw "bv_generate_materials UPSERT codigo $code. Revisa 10-generate-materials-${runStamp}.abs.log" }
+        -LogFile (New-BVRunLog "10-generate-materials") -TimeoutSeconds 1200
+    Assert-BVProcOk $res "bv_generate_materials UPSERT"
+    $payload = Get-BVReportOrThrow -Relative "Saved\BVMaterialReport.json" -What "bv_generate_materials UPSERT"
+    $instCount = @($payload.instances).Count
+    Assert-BVReportCondition -Ok ($instCount -ge 17) `
+        -Message "bv_generate_materials UPSERT: BVMaterialReport.json con $instCount instancias (esperadas 17); faltan materiales MI_BV." -NativeCode $res.ExitCode
+    foreach ($masterName in @("M_BV_MasterSurface", "M_BV_MasterGlass", "M_BV_MasterEmissive")) {
+        $masterPath = Join-Path $root "Content\BlackVeil\Materials\Masters\$masterName.uasset"
+        Assert-BVReportCondition -Ok (Test-Path -LiteralPath $masterPath -PathType Leaf) `
+            -Message "bv_generate_materials UPSERT: falta el master $masterPath." -NativeCode $res.ExitCode
+    }
     $miCount = @(Get-ChildItem -LiteralPath (Join-Path $root "Content\BlackVeil\Materials\Instances") -File -Filter "MI_*.uasset" -ErrorAction SilentlyContinue).Count
-    "Materiales generados (MI=$miCount; Saved\BVMaterialReport.json)"
+    "Materiales generados (MI=$miCount, reales_PH=$($payload.real_texture_count); Saved\BVMaterialReport.json)"
 }
 Assert-StageOk $recMats 21 "Revisa el abslog 10-generate-materials y ejecuta DiagnoseBlackVeil.ps1."
 
 # ================= 11 ImportAudio =================
 $recAudio = Invoke-BVStage $STAGES[10] {
-    $code = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
+    $res = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
         -ScriptPath (Join-Path $root "Tools\Editor\bv_import_audio.py") -Mode "IMPORT" `
-        -LogFile (New-BVRunLog "11-import-audio")
-    if ($code -ne 0) { throw "bv_import_audio IMPORT codigo $code. Revisa 11-import-audio-${runStamp}.abs.log" }
+        -LogFile (New-BVRunLog "11-import-audio") -TimeoutSeconds 900
+    Assert-BVProcOk $res "bv_import_audio IMPORT"
+    $payload = Get-BVReportOrThrow -Relative "Saved\BVAudioReport.json" -What "bv_import_audio IMPORT"
+    Assert-BVReportCondition -Ok ([string]$payload.status -eq "ok") `
+        -Message "bv_import_audio IMPORT: BVAudioReport.json status='$($payload.status)' (esperado ok)." -NativeCode $res.ExitCode
     "Audio importado y asignado (Saved\BVAudioReport.json)"
 }
 Assert-StageOk $recAudio 21 "Revisa el abslog 11-import-audio y ejecuta DiagnoseBlackVeil.ps1."
 
 # ================= 12 GenerateTrainingRange =================
 $recRange = Invoke-BVStage $STAGES[11] {
-    $code = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
+    $res = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
         -ScriptPath (Join-Path $root "Tools\Editor\bv_generate_training_range.py") -Mode "CREATE" `
-        -LogFile (New-BVRunLog "12-generate-training-range")
-    if ($code -ne 0) { throw "bv_generate_training_range CREATE codigo $code. Revisa 12-generate-training-range-${runStamp}.abs.log (BV_RANGE_*)" }
-    $detail = "L_TrainingRange reutilizado/verificado"
-    $rangeReportPath = Join-Path $root "Saved\BVTrainingRangeReport.json"
-    if (Test-Path -LiteralPath $rangeReportPath -PathType Leaf) {
-        try {
-            $payload = Get-Content -LiteralPath $rangeReportPath -Raw | ConvertFrom-Json
-            $detail = "Mapa status=$($payload.status) actores=$($payload.audit.counts.total) (Saved\BVTrainingRangeReport.json)"
-        } catch { }
-    }
-    $detail
+        -LogFile (New-BVRunLog "12-generate-training-range") -TimeoutSeconds 1800
+    Assert-BVProcOk $res "bv_generate_training_range CREATE"
+    $payload = Get-BVReportOrThrow -Relative "Saved\BVTrainingRangeReport.json" -What "bv_generate_training_range CREATE"
+    Assert-BVReportCondition -Ok ([string]$payload.status -eq "ok") `
+        -Message "bv_generate_training_range CREATE: BVTrainingRangeReport.json status='$($payload.status)' (auditoria no superada; abslog 12-generate-training-range)." -NativeCode $res.ExitCode
+    "Mapa status=$($payload.status) actores=$($payload.audit.counts.total) (Saved\BVTrainingRangeReport.json)"
 }
 Assert-StageOk $recRange 21 "Revisa 12-generate-training-range-*.abs.log; reintenta con -FromStage GenerateTrainingRange -Repair."
 
 # ================= 13 ConfigurePlayer =================
 $recPlayer = Invoke-BVStage $STAGES[12] {
-    $code = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
+    $res = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
         -ScriptPath (Join-Path $root "Tools\Editor\bv_configure_vertical_slice.py") -Mode "CONFIGURE" `
-        -LogFile (New-BVRunLog "13-configure-player")
-    if ($code -ne 0) { throw "bv_configure_vertical_slice CONFIGURE codigo $code. Revisa 13-configure-player-${runStamp}.abs.log" }
+        -LogFile (New-BVRunLog "13-configure-player") -TimeoutSeconds 900
+    Assert-BVProcOk $res "bv_configure_vertical_slice CONFIGURE"
+    $payload = Get-BVReportOrThrow -Relative "Saved\BVConfigureReport.json" -What "bv_configure_vertical_slice CONFIGURE"
+    Assert-BVReportCondition -Ok ([string]$payload.status -eq "ok") `
+        -Message "bv_configure_vertical_slice CONFIGURE: BVConfigureReport.json status='$($payload.status)' (esperado ok)." -NativeCode $res.ExitCode
     "Loadout real DA_VXR4/DA_P17 persistido"
 }
 Assert-StageOk $recPlayer 21 "Revisa el abslog 13-configure-player y ejecuta DiagnoseBlackVeil.ps1."
 
 # ================= 14 ConfigureCharacters =================
 $recChars = Invoke-BVStage $STAGES[13] {
-    $code = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
+    $res = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
         -ScriptPath (Join-Path $root "Tools\Editor\bv_configure_characters.py") -Mode "CONFIGURE" `
-        -LogFile (New-BVRunLog "14-configure-characters")
-    if ($code -ne 0) { throw "bv_configure_characters CONFIGURE codigo $code. Revisa 14-configure-characters-${runStamp}.abs.log" }
-    $detail = "Personajes configurados"
-    $charReportPath = Join-Path $root "Saved\BVCharacterConfigReport.json"
-    if (Test-Path -LiteralPath $charReportPath -PathType Leaf) {
-        try {
-            $payload = Get-Content -LiteralPath $charReportPath -Raw | ConvertFrom-Json
-            $detail = "Personajes status=$($payload.status) (skeletal real o proxy geometrico visible)"
-        } catch { }
-    }
-    $detail
+        -LogFile (New-BVRunLog "14-configure-characters") -TimeoutSeconds 900
+    Assert-BVProcOk $res "bv_configure_characters CONFIGURE"
+    $payload = Get-BVReportOrThrow -Relative "Saved\BVCharacterConfigReport.json" -What "bv_configure_characters CONFIGURE"
+    Assert-BVReportCondition -Ok ([string]$payload.status -in @("skeletal", "proxy_only")) `
+        -Message "bv_configure_characters CONFIGURE: BVCharacterConfigReport.json status='$($payload.status)' (esperado skeletal|proxy_only)." -NativeCode $res.ExitCode
+    "Personajes status=$($payload.status) (skeletal real o proxy geometrico visible)"
 }
 Assert-StageOk $recChars 21 "Revisa el abslog 14-configure-characters; DiscoverCharacterAssets.ps1 muestra que hay montado."
 
@@ -734,22 +852,29 @@ $recVerifyAssets = Invoke-BVStage $STAGES[14] {
         @{ Script = "Tools\Editor\bv_import_audio.py"; Mode = "VERIFY"; Log = "15-verify-audio" },
         @{ Script = "Tools\Editor\bv_verify_visual_assets.py"; Mode = "VERIFY"; Log = "15-verify-visual" }
     )
+    $lastRes = $null
     foreach ($step in $steps) {
-        $code = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
+        $lastRes = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
             -ScriptPath (Join-Path $root $step.Script) -Mode $step.Mode `
-            -LogFile (New-BVRunLog $step.Log)
-        if ($code -ne 0) { throw "$($step.Script) $($step.Mode) codigo $code. Revisa $($step.Log)-${runStamp}.abs.log" }
+            -LogFile (New-BVRunLog $step.Log) -TimeoutSeconds 900
+        Assert-BVProcOk $lastRes "$($step.Script) $($step.Mode)"
     }
+    $visual = Get-BVReportOrThrow -Relative "Saved\BVVisualReport.json" -What "bv_verify_visual_assets VERIFY"
+    Assert-BVReportCondition -Ok ([int]$visual.checks_failed -eq 0) `
+        -Message "bv_verify_visual_assets VERIFY: BVVisualReport.json checks_failed=$($visual.checks_failed) (revisa failures en el informe)." -NativeCode $lastRes.ExitCode
     "Persistencia verificada en instancia independiente (Saved\BVVisualReport.json)"
 }
 Assert-StageOk $recVerifyAssets 22 "Revisa los abslog 15-*; la fase fallida exacta queda en el diagnostico automatico."
 
 # ================= 16 VerifyMap =================
 $recVerifyMap = Invoke-BVStage $STAGES[15] {
-    $code = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
+    $res = Invoke-BVEditorPython -EngineRoot $engine -ProjectFile $uproject `
         -ScriptPath (Join-Path $root "Tools\Editor\bv_generate_training_range.py") -Mode "AUDIT" `
-        -LogFile (New-BVRunLog "16-verify-map")
-    if ($code -ne 0) { throw "bv_generate_training_range AUDIT codigo $code. Revisa 16-verify-map-${runStamp}.abs.log" }
+        -LogFile (New-BVRunLog "16-verify-map") -TimeoutSeconds 900
+    Assert-BVProcOk $res "bv_generate_training_range AUDIT"
+    $payload = Get-BVReportOrThrow -Relative "Saved\BVTrainingRangeReport.json" -What "bv_generate_training_range AUDIT"
+    Assert-BVReportCondition -Ok ([string]$payload.status -eq "ok") `
+        -Message "bv_generate_training_range AUDIT: BVTrainingRangeReport.json status='$($payload.status)'." -NativeCode $res.ExitCode
     "Mapa auditado OK (Saved\BVTrainingRangeReport.json)"
 }
 Assert-StageOk $recVerifyMap 22 "Si la auditoria falla, repara con -FromStage GenerateTrainingRange -Repair."
@@ -763,14 +888,12 @@ $recTests = Invoke-BVStage $STAGES[16] {
     $psExe = (Get-Command powershell -ErrorAction SilentlyContinue).Source
     if (-not $psExe) { $psExe = Join-Path $PSHOME "powershell.exe" }
     $testLog = New-BVRunLog "17-automation-tests"
-    $code = Invoke-BVExternalProcess -FilePath $psExe `
+    $res = Invoke-BVExternalProcess -FilePath $psExe `
         -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "Tools\Testing\RunTests.ps1"), "-EngineRoot", $engine) `
         -StdoutLogFile $testLog -StderrLogFile ((Get-BVLogStem -LogFile $testLog) + ".stderr.log") `
-        -Label "RunTests (estatico + Unreal)" -WorkingDirectory $root
-    if ($code -ne 0) {
-        $script:testsResult = "failed"
-        throw "RunTests.ps1 codigo $code. Ver $testLog"
-    }
+        -Label "RunTests (estatico + Unreal)" -WorkingDirectory $root -TimeoutSeconds 1200
+    if (-not (Test-BVProcessSucceeded -Result $res)) { $script:testsResult = "failed" }
+    Assert-BVProcOk $res "RunTests.ps1"
     $script:testsResult = "ok"
     "RunTests OK"
 }
@@ -783,11 +906,11 @@ if ($Launch) {
         $psExe = (Get-Command powershell -ErrorAction SilentlyContinue).Source
         if (-not $psExe) { $psExe = Join-Path $PSHOME "powershell.exe" }
         $launchLog = New-BVRunLog "18-launch"
-        $code = Invoke-BVExternalProcess -FilePath $psExe `
+        $res = Invoke-BVExternalProcess -FilePath $psExe `
             -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $PSScriptRoot "LaunchVerticalSlice.ps1"), "-EngineRoot", $engine, "-ProjectRoot", $root) `
             -StdoutLogFile $launchLog -StderrLogFile ((Get-BVLogStem -LogFile $launchLog) + ".stderr.log") `
-            -Label "LaunchVerticalSlice" -WorkingDirectory $root
-        if ($code -ne 0) { throw "LaunchVerticalSlice.ps1 codigo $code. Ver $launchLog" }
+            -Label "LaunchVerticalSlice" -WorkingDirectory $root -TimeoutSeconds 300
+        Assert-BVProcOk $res "LaunchVerticalSlice.ps1"
         "Editor lanzado"
     }
     Assert-StageOk $recLaunch 24 "Revisa 18-launch-${runStamp}.log o abre con LaunchVerticalSlice.ps1."
@@ -797,6 +920,7 @@ if ($Launch) {
     }
 }
 
+$report.pipeline_exit_code = 0
 $report.result = "ok"
 if ($script:assetsResult -like "*cache local*" -or $script:assetsResult -like "*parcial*") {
     $report.result = "ok con avisos (assets CC0 parciales o solo cache; revisa fase 05)"
