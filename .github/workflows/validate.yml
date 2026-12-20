@@ -66,3 +66,11 @@ jobs:
       - name: Fast process-runner self-test (no Unreal, no binary assets)
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\TestProcessRunner.ps1 -Fast
+
+      # Session 004: packaging-logic tests runnable without Unreal
+      # (protected paths, output layout/markers, free-space checks,
+      # BUILD_INFO generation, content-profile selection, rejection of
+      # incomplete packages and empty executables, previous-build guard).
+      - name: Beta packaging logic tests (no Unreal)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\TestBlackVeilBeta.ps1 -SelfTest

@@ -73,3 +73,28 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
   Prevencion: `Tools/Validation/ValidatePowerShell.ps1` como puerta previa a
   importar modulos y job `powershell-syntax` (windows-latest, shell:
   powershell) en GitHub Actions.
+
+
+### [MEDIA] Primera beta Session 004: verificacion en PC pendiente (front-end y empaquetado)
+
+- **Estado:** IMPLEMENTADO EN CODIGO, PENDIENTE DE PRIMERA BUILD REAL EN EL PC
+  DEL PROPIETARIO. El sandbox de desarrollo no tiene Unreal ni PowerShell:
+  el menu/pausa/configuracion C++, el smoke test `-BVSmokeTest` y el
+  pipeline `BuildBlackVeilBeta.ps1` solo pueden probarse de verdad en el PC
+  Windows (UE 5.4.4 + VS2022). GitHub Actions valida sintaxis PS 5.1 real y
+  la logica de empaquetado sin Unreal; no compila el juego.
+- **Correcciones de empaquetado ya aplicadas:** eliminado `AnimGraph`
+  (modulo solo-editor) del runtime `BlackVeil.Build.cs` — impedia enlazar el
+  objetivo Game; `ProjectVersion=0.1.0-beta`; `DirectoriesToAlwaysCook`
+  para `/Game/BlackVeil` (assets cargados dinamicamente por C++ y ambos mapas).
+- **Notas honestas:** LabPreview restringe el menu/BUILD_INFO al laboratorio
+  pero el `.umap` del campo puede viajar fisicamente por la politica de
+  coccion completa (nunca se anuncia como Full). Los niveles individuales de
+  calidad usan cvars `sg.*` (con guardas de nulidad) y se persisten en el
+  slot de ajustes. El temporizador de confirmacion de resolucion usa tiempo
+  de mundo: en pausa se reanuda al despausar. Icono del acceso directo: el
+  del ejecutable hasta tener icono propio. El objetivo Editor no se compila
+  en el comando beta (solo el de juego).
+- **Siguiente paso en el PC:** ejecutar el comando unico documentado en
+  `Documentation/Build/BETA_WINDOWS.md` (primero LabPreview + `-SmokeTest`
+  si se quiere la ruta mas corta) y confirmar menu/pausa/ajustes a mano.

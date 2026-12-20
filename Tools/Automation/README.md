@@ -167,3 +167,32 @@ No mata el editor, no cambia ExecutionPolicy global, no usa
 `git reset --hard` ni `git clean -fd`, no borra Binaries/Intermediate/
 Saved/DDC de forma genérica, no confirma automáticamente archivos
 generados en git, no toca `main`, no requiere PowerShell 7.
+
+
+## Beta ejecutable de Windows (session 004)
+
+`BuildBlackVeilBeta.ps1` es el comando unico para producir la primera beta
+ejecutable (`BlackVeil.exe` + `BlackVeil/` + `Engine/`), compilando el
+objetivo de juego y empaquetando con `RunUAT BuildCookRun`
+(-cook -stage -pak -archive) en staging bajo `OutputRoot`
+(por defecto `BlackVeilBuilds` junto al proyecto), verificando el paquete
+con `TestBlackVeilBeta.ps1` (incluido smoke test opcional del ejecutable)
+y promocionando solo builds verificadas a `Current` (anterior en
+`Previous`, una sola copia). Reutiliza el ejecutor comun y la validacion
+de sintaxis PS 5.1; nunca abre el editor grafico ni mata procesos.
+
+Comandos habituales:
+
+```powershell
+# Beta completa (automatica Full/LabPreview segun verificacion) + jugar:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\BuildBlackVeilBeta.ps1 -Launch
+# Beta solo laboratorio, con smoke test y acceso directo:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\BuildBlackVeilBeta.ps1 -Profile LabPreview -SmokeTest -CreateDesktopShortcut
+# Verificar la build promovida / diagnosticar la ultima corrida:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\BuildBlackVeilBeta.ps1 -VerifyOnly
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\BuildBlackVeilBeta.ps1 -DiagnoseOnly
+```
+
+Detalle completo (parametros, fases, estructura de salida, codigos de
+salida): `Documentation/Build/BETA_WINDOWS.md`. La logica de empaquetado
+sin Unreal se prueba con `TestBlackVeilBeta.ps1 -SelfTest` (tambien en CI).

@@ -2,6 +2,22 @@
 
 Formato: cambios reales por versión (sin fechas de finalización falsas). Las entradas describen código presente en el repositorio; la compilación UE se anota aparte cuando exista.
 
+## [Sin publicar] — Sesión 004 (2026-12-20): primera beta ejecutable de Windows
+
+Entorno de escritura sin Unreal: compilacion/empaquetado UE **pendientes de ejecutar en el PC del propietario** con el comando unico nuevo. Validacion aqui: estatica del repo + sintaxis PowerShell 5.1 real en GitHub Actions (windows-latest) + tests de logica de empaquetado sin Unreal en CI.
+
+### Anadido
+
+- `Tools/Automation/BuildBlackVeilBeta.ps1`: build de la beta en un comando (Build.bat objetivo Game + RunUAT BuildCookRun -cook -stage -pak -archive en staging, verificacion, promocion a Current conservando Previous, BUILD_INFO/CHANGELOG generados, acceso directo opcional, perfiles Full/LabPreview explicitos, -Resume/-VerifyOnly/-DiagnoseOnly/-DryRun/-SelfTest).
+- `Tools/Automation/TestBlackVeilBeta.ps1`: verificacion del paquete (exe, Binaries, Engine, Paks, BUILD_INFO, mapas dentro del .pak via UnrealPak), smoke test del ejecutable empaquetado con checkpoints reales (`-BVSmokeTest`) y `-SelfTest` de logica sin Unreal.
+- Front-end C++ completo: menu principal (JUGAR segun mapa incluido, CAMPAÑA/OPERACIÓN MEDIANOCHE como proximamente), pausa con confirmaciones, panel de configuracion funcional compartido (resolucion con confirmacion/reversion, modos de ventana, preajustes + calidad individual sg.*, FOV, sensibilidades, volumenes reales, contador FPS), pantalla de carga sin porcentajes falsos.
+- `Documentation/Build/BETA_WINDOWS.md`: guia de generacion, perfiles, logs y recuperacion.
+
+### Corregido
+
+- `AnimGraph` (solo editor) fuera del modulo runtime: el objetivo Game no puede enlazarlo. `ProjectVersion=0.1.0-beta`. `DirectoriesToAlwaysCook=/Game/BlackVeil` para assets dinamicos y mapas.
+- Ajustes: `WindowMode` explicito, `FieldOfView` aplicado a camara, volumen de efectos aplicado en cada sonido de arma, volumen general via `au.MasterVolume`, contador FPS real en el HUD.
+
 ## [Sin publicar] — Sesión 1 (2026-12-20): Fundación + sistemas centrales en código
 
 Entorno: Linux remoto sin Unreal Engine. **Compilación UE: no ejecutada (pendiente en Windows).** Validación estática: `Tools/Validation/validate_project.py` (ver `PROJECT_STATUS.md` para el resultado de esta sesión).
