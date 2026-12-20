@@ -7,6 +7,8 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
+Import-Module (Join-Path $PSScriptRoot "..\Automation\BVVerticalSlice.Common.psm1") -Force
+
 $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $uproject = Join-Path $repoRoot "BlackVeil.uproject"
 if (-not (Test-Path $uproject)) { throw "No se encuentra BlackVeil.uproject" }
@@ -49,10 +51,15 @@ $logFile = Join-Path $logsDir ("package-windows-{0}.log" -f $Configuration.ToLow
 
 Write-Host "Empaquetando BLACK VEIL ($Configuration) para Win64..."
 Write-Host "Destino: $archiveDir"
-& $runUat BuildCookRun "-project=$uproject" -platform=Win64 "-clientconfig=$Configuration" -build -cook -stage -pak -archive "-archivedirectory=$archiveDir" -unattended -nopause 2>&1 | Tee-Object -FilePath $logFile
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "Empaquetado FALLIDO (codigo $LASTEXITCODE). Ver $logFile" -ForegroundColor Red
-    exit $LASTEXITCODE
+$cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
+$rawArgs = '/c ""' + $runUat + '" BuildCookRun "-project=' + $uproject + '" -platform=Win64 "-clientconfig=' + $Configuration + '" -build -cook -stage -pak -archive "-archivedirectory=' + $archiveDir + '" -unattended -nopause'
+$res = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $rawArgs `
+    -StdoutLogFile $logFile -StderrLogFile ((Get-BVLogStem -LogFile $logFile) + ".stderr.log") `
+    -Label "RunUAT BuildCookRun" -WorkingDirectory $repoRoot -TimeoutSeconds 7200
+if (-not (Test-BVProcessSucceeded -Result $res)) {
+    Write-Host "Empaquetado FALLIDO ($(Format-BVProcessOutcome -Result $res)). Ver $logFile y su .stderr.log" -ForegroundColor Red
+    if ($res.ExitCodeAvailable) { exit ([int]$res.ExitCode) }
+    exit 1
 }
 
 $exe = Get-ChildItem -Path $archiveDir -Recurse -Filter "BlackVeil*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1

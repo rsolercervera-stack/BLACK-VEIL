@@ -14,6 +14,7 @@ function Invoke-ToolScript {
     }
     Write-Host ""
     Write-Host "=== $RelativePath ===" -ForegroundColor Cyan
+    $toolThrew = $false
     try {
         if ($Arguments.Count -gt 0) {
             & $fullPath @Arguments
@@ -21,7 +22,11 @@ function Invoke-ToolScript {
             & $fullPath
         }
     } catch {
+        $toolThrew = $true
         Write-Host "La herramienta termino con un error: $($_.Exception.Message)" -ForegroundColor Red
+    }
+    if (-not $toolThrew -and $null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+        Write-Host "La herramienta termino con codigo $LASTEXITCODE (revisa su salida arriba)." -ForegroundColor Yellow
     }
     Write-Host ""
     Read-Host "Pulsa Enter para volver al menu"
@@ -65,7 +70,18 @@ while ($true) {
             }
             if ($foundEngine) {
                 Write-Host "Abriendo Unreal Editor con BlackVeil.uproject..."
-                Start-Process (Join-Path $foundEngine "Engine\Binaries\Win64\UnrealEditor.exe") -ArgumentList "`"$uproject`""
+                $editorExePath = Join-Path $foundEngine "Engine\Binaries\Win64\UnrealEditor.exe"
+try {
+    $menuInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $menuInfo.FileName = $editorExePath
+    $menuInfo.Arguments = '"' + $uproject + '"'
+    $menuInfo.UseShellExecute = $true
+    $menuProc = [System.Diagnostics.Process]::Start($menuInfo)
+    Write-Host "Unreal Editor lanzado (pid $($menuProc.Id))."
+} catch {
+    Write-Host "No se pudo lanzar Unreal Editor: $($_.Exception.Message)" -ForegroundColor Red
+    Read-Host "Pulsa Enter para volver al menu"
+}
             } else {
                 Write-Host "No se encontro UnrealEditor.exe. Instala UE 5.4 o ejecuta con -EngineRoot <ruta>." -ForegroundColor Red
                 Read-Host "Pulsa Enter para volver al menu"

@@ -36,7 +36,11 @@ if (-not $engine) {
 $buildBat = Join-Path $engine "Engine\Build\BatchFiles\Build.bat"
 Write-Host "Generando archivos de proyecto con $buildBat ..."
 & $buildBat -projectfiles "-project=$uproject" -game -rocket -progress
-if ($LASTEXITCODE -ne 0) {
-    throw "GenerateProjectFiles termino con codigo $LASTEXITCODE. Revisa el mensaje de UnrealBuildTool arriba."
+$genCode = $LASTEXITCODE
+if ($null -eq $genCode -or $genCode -ne 0) {
+    $genText = "UNAVAILABLE"
+    if ($null -ne $genCode) { $genText = [string]$genCode }
+    throw "GenerateProjectFiles termino con codigo $genText. Revisa el mensaje de UnrealBuildTool arriba."
 }
 Write-Host "Archivos de proyecto generados correctamente."
+exit 0

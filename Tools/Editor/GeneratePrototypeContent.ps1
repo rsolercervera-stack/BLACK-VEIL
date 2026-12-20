@@ -3,6 +3,8 @@
 param([string]$EngineRoot = "")
 $ErrorActionPreference = "Stop"
 
+Import-Module (Join-Path $PSScriptRoot "..\Automation\BVVerticalSlice.Common.psm1") -Force
+
 $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $uproject = Join-Path $repoRoot "BlackVeil.uproject"
 $scriptPath = Join-Path $repoRoot "Tools\Editor\generate_prototype_content.py"
@@ -40,9 +42,14 @@ $logFile = Join-Path $logsDir "generate-prototype-content.log"
 
 Write-Host "Generando contenido prototipo (L_PhysicsLab, inputs, definiciones de arma)..."
 Write-Host "Esto puede tardar unos minutos la primera vez. Log: $logFile"
-& $editorCmd "$uproject" -run=pythonscript "-script=$scriptPath" -unattended -nopause -stdout 2>&1 | Tee-Object -FilePath $logFile
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "El generador termino con codigo $LASTEXITCODE. Revisa $logFile y la seccion de pasos manuales en Documentation/Tutorials/GETTING_STARTED.md." -ForegroundColor Yellow
-    exit $LASTEXITCODE
+$res = Invoke-BVExternalProcess -FilePath $editorCmd `
+    -Arguments @($uproject, "-run=pythonscript", "-script=$scriptPath", "-unattended", "-nopause", "-stdout") `
+    -StdoutLogFile $logFile -StderrLogFile ((Get-BVLogStem -LogFile $logFile) + ".stderr.log") `
+    -Label "UnrealEditor-Cmd (generador prototipo)" -WorkingDirectory $repoRoot -TimeoutSeconds 1800
+if (-not (Test-BVProcessSucceeded -Result $res)) {
+    Write-Host "El generador termino con fallo ($(Format-BVProcessOutcome -Result $res)). Revisa $logFile y la seccion de pasos manuales en Documentation/Tutorials/GETTING_STARTED.md." -ForegroundColor Yellow
+    if ($res.ExitCodeAvailable) { exit ([int]$res.ExitCode) }
+    exit 1
 }
 Write-Host "Generacion terminada. Revisa el log: puede contener pasos manuales pendientes (buscar BV_GENERATOR)." -ForegroundColor Green
+exit 0

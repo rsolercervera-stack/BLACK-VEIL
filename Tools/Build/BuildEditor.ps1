@@ -6,6 +6,8 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
+Import-Module (Join-Path $PSScriptRoot "..\Automation\BVVerticalSlice.Common.psm1") -Force
+
 $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $uproject = Join-Path $repoRoot "BlackVeil.uproject"
 if (-not (Test-Path $uproject)) { throw "No se encuentra BlackVeil.uproject" }
@@ -41,10 +43,16 @@ $logFile = Join-Path $logsDir "build-editor.log"
 
 Write-Host "Compilando BlackVeilEditor Win64 $Configuration ..."
 Write-Host "Log: $logFile"
-& $buildBat BlackVeilEditor Win64 $Configuration "-project=$uproject" -WaitMutex -NoHotReload 2>&1 | Tee-Object -FilePath $logFile
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "COMPILACION FALLIDA (codigo $LASTEXITCODE). Primeros errores:" -ForegroundColor Red
-    Select-String -Path $logFile -Pattern "error C|error :|fatal error" | Select-Object -First 20 | ForEach-Object { Write-Host $_.Line }
-    exit $LASTEXITCODE
+$cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
+$rawArgs = '/c ""' + $buildBat + '" BlackVeilEditor Win64 ' + $Configuration + ' "-Project=' + $uproject + '" -WaitMutex -NoHotReload'
+$res = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $rawArgs `
+    -StdoutLogFile $logFile -StderrLogFile ((Get-BVLogStem -LogFile $logFile) + ".stderr.log") `
+    -Label "Compilacion BlackVeilEditor" -WorkingDirectory $repoRoot -TimeoutSeconds 3600
+if (-not (Test-BVProcessSucceeded -Result $res)) {
+    Write-Host "COMPILACION FALLIDA ($(Format-BVProcessOutcome -Result $res)). Primeros errores:" -ForegroundColor Red
+    Select-String -Path $logFile, ((Get-BVLogStem -LogFile $logFile) + ".stderr.log") -Pattern "error C|error :|fatal error" -ErrorAction SilentlyContinue | Select-Object -First 20 | ForEach-Object { Write-Host $_.Line }
+    if ($res.ExitCodeAvailable) { exit ([int]$res.ExitCode) }
+    exit 1
 }
 Write-Host "Compilacion del editor correcta." -ForegroundColor Green
+exit 0

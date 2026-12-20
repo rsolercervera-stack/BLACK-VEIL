@@ -6,6 +6,8 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
+Import-Module (Join-Path $PSScriptRoot "..\Automation\BVVerticalSlice.Common.psm1") -Force
+
 $repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $uproject = Join-Path $repoRoot "BlackVeil.uproject"
 $logsDir = Join-Path $repoRoot "Tools\Logs"
@@ -13,31 +15,40 @@ New-Item -ItemType Directory -Force -Path $logsDir | Out-Null
 
 Write-Host "=== BLACK VEIL - Pruebas ===" -ForegroundColor Cyan
 
-# 1) Validador estatico (no necesita Unreal). Reporta disponibilidad por separado.
+# 1) Validador estatico (no necesita Unreal) via el ejecutor compartido.
+#    ExitCode null = UNAVAILABLE (nunca se trata como exito).
 $validator = Join-Path $repoRoot "Tools\Validation\validate_project.py"
-$python = Get-Command python -ErrorAction SilentlyContinue
-if (-not $python) { $python = Get-Command py -ErrorAction SilentlyContinue }
-if ($python -and (Test-Path $validator)) {
+$pythonInfo = Find-BVPython
+$validatorExit = $null
+$validatorStatus = "NoDisponible"
+if ($pythonInfo -and (Test-Path $validator)) {
     Write-Host "[1/2] Validador estatico..."
-    if ($python.Name -eq "py.exe") {
-        & $python.Source -3 $validator
-    } else {
-        & $python.Source $validator
-    }
-    $validatorExit = $LASTEXITCODE
-    if ($validatorExit -ne 0) {
-        Write-Host "Validador estatico: FALLO (codigo $validatorExit)." -ForegroundColor Red
-    } else {
+    $vStamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $vLog = Join-Path $logsDir "bv-static-validation-$vStamp.log"
+    $vRes = Invoke-BVPythonScript -Python $pythonInfo -Arguments @($validator) `
+        -LogFile $vLog -Label "Validador estatico" -TimeoutSeconds 600
+    $validatorStatus = $vRes.ExecutionStatus
+    if ($vRes.ExitCodeAvailable) { $validatorExit = [int]$vRes.ExitCode }
+    Write-Host "[BV_TEST] STATIC_LOG=$vLog"
+    Write-Host "[BV_TEST] STATIC_STATUS=$validatorStatus"
+    if ($null -ne $validatorExit -and $validatorExit -eq 0) {
         Write-Host "Validador estatico: OK." -ForegroundColor Green
+    } else {
+        $codeText = "UNAVAILABLE"
+        if ($null -ne $validatorExit) { $codeText = [string]$validatorExit }
+        Write-Host "Validador estatico: FALLO (codigo $codeText, estado $validatorStatus)." -ForegroundColor Red
     }
 } else {
-    Write-Host "[1/2] Validador estatico: NO DISPONIBLE (Python no encontrado o falta validate_project.py). No es un fallo del juego." -ForegroundColor Yellow
-    $validatorExit = 0
+    Write-Host "[1/2] Validador estatico: NO DISPONIBLE (Python no encontrado o falta validate_project.py). No es un fallo del juego, pero tampoco un exito." -ForegroundColor Yellow
 }
 
 # 2) Pruebas de automatizacion de Unreal (solo si el editor esta compilado).
 if ($SkipUnrealTests) {
     Write-Host "[2/2] Pruebas Unreal: omitidas por parametro."
+    if ($null -eq $validatorExit) {
+        Write-Host "[BV_TEST] RESULT=STATIC_VALIDATION_UNAVAILABLE"
+        exit 24
+    }
     exit $validatorExit
 }
 
@@ -131,7 +142,9 @@ $expected = @(
     "BLACK VEIL.AI.MoraleThresholds",
     "BLACK VEIL.Damage.LocalizedBodyStates",
     "BLACK VEIL.Damage.RegionProfileMapping",
-    "BLACK VEIL.Inventory.NoNegativeAmmo"
+    "BLACK VEIL.Inventory.NoNegativeAmmo",
+    "BLACK VEIL.Weapon.DefinitionValidation",
+    "BLACK VEIL.Movement.CrouchEnabled"
 )
 
 $stamp = Get-Date -Format "yyyyMMdd_HHmmss_fff"
@@ -146,11 +159,12 @@ New-Item -ItemType Directory -Path $exportDir |
 Write-Host "[BV_TEST] ENGINE=$engine"
 Write-Host "[BV_TEST] LOG=$logFile"
 Write-Host "[BV_TEST] EXPORT=$exportDir"
-Write-Host "[BV_TEST] STATIC_EXIT=$validatorExit"
-Write-Host "[BV_TEST] EXPECTED=4"
+Write-Host "[BV_TEST] STATIC_EXIT=$(if ($null -eq $validatorExit) { 'UNAVAILABLE' } else { $validatorExit })"
+Write-Host "[BV_TEST] STATIC_STATUS=$validatorStatus"
+Write-Host "[BV_TEST] EXPECTED=$($expected.Count)"
 
 $arguments = @(
-    "`"$uproject`"",
+    $uproject,
     "-unattended",
     "-nopause",
     "-nosplash",
@@ -159,68 +173,29 @@ $arguments = @(
     "-NoP4",
     "-NoLiveCoding",
     "-DisablePlugins=AndroidFileServer",
-    "-ExecCmds=`"Automation RunTests BLACK VEIL`"",
-    "-TestExit=`"Automation Test Queue Empty`"",
-    "-ReportExportPath=`"$exportDir`"",
-    "-abslog=`"$logFile`""
+    "-ExecCmds=Automation RunTests BLACK VEIL",
+    "-TestExit=Automation Test Queue Empty",
+    "-ReportExportPath=$exportDir",
+    "-abslog=$logFile"
 )
 
-$startInfo = New-Object System.Diagnostics.ProcessStartInfo
+# Ejecutor compartido: stdout/stderr separados del abslog (sin deadlock,
+# ExitCode real siempre que el proceso arranco; timeouts con kill acotado).
+$ueStdoutLog = (Get-BVLogStem -LogFile $logFile) + ".stdout.log"
+$ueStderrLog = (Get-BVLogStem -LogFile $logFile) + ".stderr.log"
+$ueRes = Invoke-BVExternalProcess -FilePath $editorCmd -Arguments $arguments `
+    -StdoutLogFile $ueStdoutLog -StderrLogFile $ueStderrLog `
+    -Label "UnrealEditor-Cmd (automation)" -WorkingDirectory $repoRoot `
+    -TimeoutSeconds 900 -ExtraTailFiles @($logFile)
 
-$startInfo.FileName = $editorCmd
-$startInfo.Arguments = $arguments -join " "
-$startInfo.WorkingDirectory = $repoRoot
-$startInfo.UseShellExecute = $false
-$startInfo.CreateNoWindow = $true
-
-$process = New-Object System.Diagnostics.Process
-$process.StartInfo = $startInfo
-
-$timeout = $false
+$timeout = $ueRes.TimedOut
 $ueExit = $null
+if ($ueRes.ExitCodeAvailable) { $ueExit = [int]$ueRes.ExitCode }
 
-try {
-    if (!$process.Start()) {
-        throw "Unreal Engine could not be started."
-    }
-
-    Write-Host "[BV_TEST] PID=$($process.Id)"
-
-    $timer = [System.Diagnostics.Stopwatch]::StartNew()
-
-    while (!$process.WaitForExit(5000)) {
-        $elapsed = [int]$timer.Elapsed.TotalSeconds
-
-        Write-Host "[BV_TEST] ELAPSED=$elapsed"
-
-        if ($elapsed -ge 600) {
-            $timeout = $true
-
-            if (!$process.HasExited) {
-                $process.Kill()
-            }
-
-            if (!$process.WaitForExit(15000)) {
-                throw "Unreal process did not stop after timeout."
-            }
-
-            break
-        }
-    }
-
-    $process.WaitForExit()
-
-    $ueExit = $process.ExitCode
-
-    $timer.Stop()
-
-    Write-Host "[BV_TEST] UE_EXIT=$ueExit"
-    Write-Host "[BV_TEST] TIMEOUT=$timeout"
-    Write-Host "[BV_TEST] SECONDS=$([math]::Round($timer.Elapsed.TotalSeconds,2))"
-}
-finally {
-    $process.Dispose()
-}
+Write-Host "[BV_TEST] UE_EXIT=$(if ($null -eq $ueExit) { 'UNAVAILABLE' } else { $ueExit })"
+Write-Host "[BV_TEST] EXECUTION_STATUS=$($ueRes.ExecutionStatus)"
+Write-Host "[BV_TEST] TIMEOUT=$timeout"
+Write-Host "[BV_TEST] SECONDS=$($ueRes.DurationSeconds)"
 
 $lines = @()
 
@@ -290,6 +265,11 @@ if (Test-Path -LiteralPath $jsonFile -PathType Leaf) {
 
         Write-Host "[BV_TEST] JSON=$jsonFile"
         Write-Host "[BV_TEST] JSON_COUNT=$($jsonTests.Count)"
+
+        if ($jsonTests.Count -eq 0) {
+            Write-Host "[BV_TEST] JSON_EMPTY=true"
+            $reportFailed = $true
+        }
         Write-Host "[BV_TEST] JSON_FAILED=$($jsonReport.failed)"
         Write-Host "[BV_TEST] JSON_NOTRUN=$($jsonReport.notRun)"
 
@@ -398,7 +378,7 @@ foreach ($name in $expected) {
     }
 }
 
-Write-Host "[BV_TEST] CONFIRMED=$passed/4"
+Write-Host "[BV_TEST] CONFIRMED=$passed/$($expected.Count)"
 
 if ($timeout) {
     Write-Host "[BV_TEST] RESULT=TIMEOUT"
@@ -422,6 +402,11 @@ if (
 }
 
 Write-Host "[BV_TEST] UNREAL_RESULT=PASS"
+
+if ($null -eq $validatorExit) {
+    Write-Host "[BV_TEST] RESULT=STATIC_VALIDATION_UNAVAILABLE"
+    exit 24
+}
 
 if ($validatorExit -ne 0) {
     Write-Host "[BV_TEST] RESULT=STATIC_VALIDATION_FAILURE"

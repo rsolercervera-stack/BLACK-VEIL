@@ -23,3 +23,4 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host ""
 Write-Host "Proyecto preparado. Siguiente paso recomendado: Tools\Build\BuildEditor.ps1" -ForegroundColor Green
+exit 0
