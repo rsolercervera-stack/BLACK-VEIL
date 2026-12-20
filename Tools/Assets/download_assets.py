@@ -51,6 +51,8 @@ def download_one(url, dest, expected_md5, expected_size, timeout, retries=3):
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or parsed.hostname not in ALLOWED_HOSTS:
         raise ValueError("URL not allowed: %s" % url)
+    # BLACK VEIL 012C: ensure asset subdirectory exists.
+    dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(dest.suffix + ".part")
     last_error = None
     for attempt in range(retries):

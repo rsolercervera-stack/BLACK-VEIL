@@ -2,7 +2,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/MaterialInterface.h"
+#include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
 ABVImpactFlashActor::ABVImpactFlashActor()

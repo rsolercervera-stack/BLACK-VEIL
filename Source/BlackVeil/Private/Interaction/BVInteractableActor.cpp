@@ -113,7 +113,7 @@ void ABVDoorActor::BVInteract_Implementation(AActor* Interactor)
 				+ OpenDirection * (DoorWidthCentimeters * 0.5f)
 				+ FVector(0.0f, 0.0f, DoorHeightCentimeters * 0.5f);
 			FCollisionShape ProbeShape;
-			ProbeShape.SetBox(FVector(DoorWidthCentimeters * 0.5f, 10.0f, DoorHeightCentimeters * 0.5f));
+			ProbeShape.SetBox(FVector3f(FVector(DoorWidthCentimeters * 0.5f, 10.0f, DoorHeightCentimeters * 0.5f)));
 			FCollisionQueryParams ProbeParams(SCENE_QUERY_STAT(BVDoorSwing), false);
 			ProbeParams.AddIgnoredActor(this);
 			if (Interactor)

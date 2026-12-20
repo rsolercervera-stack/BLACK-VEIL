@@ -86,7 +86,7 @@ def import_texture_file(src_path, dest_name, is_normal):
             else unreal.TextureCompressionSettings.TC_DEFAULT,
         )
         tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP)
-        tex.set_editor_property("texture_group", unreal.TextureGroup.TEXTUREGROUP_WORLD)
+        tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD)
     safe_call("configure texture " + dest_name, configure)
     log("TEXTURE_IMPORTED=" + path)
     return tex
@@ -215,7 +215,7 @@ def build_master_surface():
 
     def finish():
         require(MEL.connect_material_property(lerp_diffuse, "", unreal.MaterialProperty.MP_BASE_COLOR), "base color connect")
-        require(MEL.connect_material_property(lerp_normal, "", unreal.MaterialProperty.MP_NORMAL_MAP), "normal connect")
+        require(MEL.connect_material_property(lerp_normal, "", unreal.MaterialProperty.MP_NORMAL), "normal connect")
         require(MEL.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS), "roughness connect")
         require(MEL.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC), "metallic connect")
         MEL.recompile_material(mat)
@@ -269,8 +269,14 @@ def create_instance(name, master, vectors=None, scalars=None, textures=None):
     path = INST_DIR + "/" + name
     delete_if_exists(path)
     factory = unreal.MaterialInstanceConstantFactoryNew()
-    factory.set_editor_property("initial_material", master)
+    # BLACK VEIL 012C: assign parent after creation.
     inst = create_asset(INST_DIR, name, unreal.MaterialInstanceConstant, factory)
+    require(inst is not None, 'Missing instance: ' + name)
+    MEL.set_material_instance_parent(inst, master)
+    assigned_parent = inst.get_editor_property('parent')
+    require(assigned_parent is not None, 'Missing parent: ' + name)
+    require(assigned_parent.get_path_name() == master.get_path_name(),
+            'Wrong material parent: ' + name)
 
     def apply():
         for param, value in (vectors or {}).items():

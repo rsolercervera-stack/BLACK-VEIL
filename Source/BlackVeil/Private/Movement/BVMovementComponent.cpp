@@ -11,7 +11,7 @@ UBVMovementComponent::UBVMovementComponent()
 	// Root-cause fix (Phase 012): ACharacter::Crouch refuses unless the
 	// movement component allows it. BVCharacterBase installs this class as
 	// the default subobject class, so every BV character inherits this.
-	bCanCrouch = true;
+	NavAgentProps.bCanCrouch = true;
 	SetCrouchedHalfHeight(55.0f);
 	MaxWalkSpeed = 560.0f;
 	MaxWalkSpeedCrouched = 140.0f;

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Core/BVTypes.h"
+#include "Components/CanvasPanel.h"
 #include "BVHUDWidget.generated.h"
 
 class UTextBlock;

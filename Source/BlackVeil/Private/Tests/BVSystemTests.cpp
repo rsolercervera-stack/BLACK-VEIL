@@ -178,7 +178,7 @@ bool FBVMovementCrouchTest::RunTest(const FString& Parameters)
 	UBVMovementComponent* Movement = NewObject<UBVMovementComponent>();
 	// Regression (Phase 012): ACharacter::Crouch refuses unless the movement
 	// component allows it; BV characters must always be able to crouch.
-	TestTrue(TEXT("Crouch enabled on BV movement component"), Movement->bCanCrouch);
+	TestTrue(TEXT("Crouch enabled on BV movement component"), Movement->CanEverCrouch());
 	TestTrue(TEXT("Crouched half height >= capsule radius"), Movement->GetCrouchedHalfHeight() >= 42.0f);
 	TestTrue(TEXT("Prone half height default >= capsule radius + margin"), Movement->ProneCapsuleHalfHeight >= 46.0f);
 	TestFalse(TEXT("Not prone at construction"), Movement->IsProne());
