@@ -1,4 +1,4 @@
-# Automatización — vertical slice de BLACK VEIL (session 002)
+# Automatización — vertical slice de BLACK VEIL (session 003)
 
 ## Comando único recomendado
 
@@ -92,11 +92,12 @@ en verde; en caso contrario abre `L_PhysicsLab` avisando del fallback.
 | `VerifyVerticalSlice.ps1` | `-VerifyOnly`: estático + VerifyAssets + VerifyMap + tests. |
 | `RestoreVerticalSlice.ps1` | Restaura la última copia (SHA256). Se niega con el editor abierto. |
 | `DiscoverCharacterAssets.ps1` | Descubre maniquíes montados vs plantillas sin montar. |
-| `DiagnoseBlackVeil.ps1` | Diagnóstico integral en un comando. |
+| `DiagnoseBlackVeil.ps1` | Diagnóstico integral en un comando (aislado por RunId/fase). |
+| `TestProcessRunner.ps1` | Autorregresión del ejecutor de procesos (20 tests reales). |
 
 ## Switches principales (SetupVerticalSlice.ps1 / RunBlackVeil.ps1)
 
-`-Resume -FromStage -OnlyStage -VerifyOnly -Repair -Offline -SkipDownloads -SkipBuild -SkipTests -Launch -DiagnoseOnly -EngineRoot -MaxDownloadGB`. RunBlackVeil añade `-NoResume -NoLaunch`.
+`-Resume -FromStage -OnlyStage -VerifyOnly -Repair -Offline -SkipDownloads -SkipBuild -SkipTests -Launch -DiagnoseOnly -EngineRoot -MaxDownloadGB`. RunBlackVeil añade `-NoResume -NoLaunch -SelfTest -SkipSelfTest`.
 
 ## Logs
 
@@ -105,11 +106,51 @@ mismo archivo): `<fase>-<stamp>.log` (stdout), `.stderr.log` y `.abs.log`
 (abslog interno de Unreal) en `Tools\Logs\vertical-slice\`. Heartbeat cada
 15 s en procesos largos con fase, tiempo y rutas de log.
 
-## Códigos de salida
+## Ejecutor de procesos y códigos de salida (session 003)
 
-0 ok · 2 selector inválido · 3 editor abierto · 10 entorno · 11 backup ·
-12 estático · 14 resolve · 15 descarga · 16 procedurales · 20 build ·
-21 fase de editor · 22 verificación · 23 tests · 24 launch.
+Todos los procesos externos (python/py, powershell, UnrealEditor-Cmd,
+Build.bat vía cmd, git) pasan por **un único ejecutor**
+(`Invoke-BVExternalProcess` en `BVVerticalSlice.Common.psm1`, basado en
+`System.Diagnostics.Process`, compatible con PowerShell 5.1). Devuelve
+**un solo objeto estructurado**: `Started, Completed, ExecutionStatus,
+ExitCodeAvailable, ExitCode, TimedOut, DurationSeconds, StdOutPath,
+StdErrPath, ErrorMessage`. `ExitCode` es `$null` cuando realmente no está
+disponible — jamás se inventa un `-1` ni se convierte lo desconocido en 0.
+
+```powershell
+# Autorregresión completa del ejecutor (sin Unreal ni descargas):
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\RunBlackVeil.ps1 -SelfTest
+# o directamente: .\Tools\Automation\TestProcessRunner.ps1 [-Fast]
+```
+
+RunBlackVeil ejecuta automáticamente la versión rápida cuando cambia la
+huella SHA256 del módulo del ejecutor (caché en
+`Tools\Logs\process-runner-state.json`; `-SkipSelfTest` lo omite).
+
+Códigos separados que nunca se mezclan: **NativeExitCode** (proceso hijo,
+p. ej. el `1` de Python), **PipelineExitCode** (Setup, p. ej. `12` si falla
+la fase 03) y **DiagnosticExitCode** (el diagnóstico). Un fallo de
+diagnóstico nunca sustituye al código del pipeline.
+
+Códigos de Setup: 0 ok · 2 selector inválido · 3 editor abierto ·
+10 entorno · 11 backup · 12 estático · 14 resolve · 15 descarga ·
+16 procedurales · 20 build · 21 fase de editor · 22 verificación ·
+23 tests · 24 launch. RunTests: 20 timeout UE · 21 salida UE ·
+22 tests/incompleto · 23 validador · 24 validador no disponible.
+
+Progreso en consola sin abrir logs: cada fase imprime
+`[NN/18] Fase ... RUNNING` y al terminar `... OK (Xs)` / `... FAILED`,
+con cola filtrada en vivo (salida útil, p. ej. `[01/36]` de texturas) y
+heartbeat; los logs completos quedan en disco.
+
+## Copias de seguridad verificadas (session 003)
+
+La fase 02 solo reutiliza una copia si su manifiesto verifica por SHA256
+**y cubre exactamente** el contenido actual (`Content\BlackVeil` +
+`Config` + `BlackVeil.uproject`). Una copia antigua que no cubre recursos
+nuevos/modificados nunca se reutiliza por existir: se crea una nueva
+(comprobando cada copia contra su origen) antes de modificar assets/mapas.
+Las copias viejas nunca se borran.
 
 ## Qué NO hace nunca
 

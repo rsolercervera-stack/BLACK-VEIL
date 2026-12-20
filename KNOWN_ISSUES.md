@@ -44,4 +44,20 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
 
 ## Resueltos
 
-- (Sin entradas todavía; se rellenará al cerrar la primera compilación.)
+### [ALTO] Pipeline registraba codigo de salida -1 falso en PowerShell 5.1 (session 003)
+
+- **Estado:** RESUELTO EN CODIGO (session 003); pendiente de confirmacion ejecutando
+  `RunBlackVeil.ps1 -SelfTest` en el PC del propietario (Windows PowerShell 5.1).
+- **Causa raiz:** `Invoke-BVExternalProcess` usaba `Start-Process -PassThru`, que en
+  PS 5.1 devuelve un objeto `Process` sin handle utilizable cuando el hijo ya
+  termino: `ExitCode` quedaba inaccesible y el codigo convertia ese vacio en `-1`
+  (fases sanas como StaticValidation "fallaban" con -1 pese a stdout OK y exit
+  directo 0). El wrapper propagaba ademas ese -1 como si fuera el codigo real.
+- **Correccion:** ejecutor unico basado en `System.Diagnostics.Process` (handle
+  retenido, lectura de ExitCode antes de Dispose, streams copiados en paralelo a
+  ficheros separados, timeouts/heartbeat/cola en vivo) que devuelve un solo objeto
+  estructurado; `ExitCode` desconocido = `null`/`UNAVAILABLE`, nunca 0 ni -1.
+  Cadena RunBlackVeil->Setup->Diagnose con Native/Pipeline/Diagnostic separados,
+  diagnostico aislado por RunId/fase sin falsos positivos de arranque, backups
+  reutilizados solo si SHA256+cobertura verifican, y autorregresion real en
+  `Tools/Automation/TestProcessRunner.ps1` (20 tests).
