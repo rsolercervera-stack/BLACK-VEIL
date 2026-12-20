@@ -28,5 +28,10 @@ public class BlackVeil : ModuleRules
 		// module-load time. No runtime source uses AnimGraph/AnimNode types:
 		// UBVCharacterAnimInstance derives from UAnimInstance (Engine module,
 		// runtime-safe). Keep this list free of editor-only modules.
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"Json"
+		});
 	}
 }

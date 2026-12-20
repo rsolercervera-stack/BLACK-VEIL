@@ -39,6 +39,9 @@ public:
 	void ConfirmPendingResolution();
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Settings")
+	void RevertPendingResolution();
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Settings")
 	bool HasPendingResolutionConfirmation() const { return bHasPendingResolution; }
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Settings")

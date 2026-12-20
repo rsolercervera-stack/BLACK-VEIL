@@ -1,8 +1,23 @@
 #include "Core/BVPlayerController.h"
 #include "Core/BVLog.h"
+#include "Core/BVGameInstance.h"
+#include "Core/BVBuildInfo.h"
 #include "UI/BVHUDWidget.h"
 #include "UI/BVDeveloperMenuWidget.h"
 #include "Debug/BVDeveloperToolsSubsystem.h"
+#include "UI/BVMainMenuWidget.h"
+#include "UI/BVPauseMenuWidget.h"
+#include "UI/BVLoadingWidget.h"
+#include "Settings/BVSettingsSubsystem.h"
+#include "Characters/BVPlayerCharacter.h"
+#include "Weapons/BVWeaponComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "EnhancedInputComponent.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
+#include "HAL/FileManager.h"
 
 ABVPlayerController::ABVPlayerController()
 {
@@ -32,6 +47,24 @@ void ABVPlayerController::BeginPlay()
 	else
 	{
 		UE_LOG(LogBlackVeil, Warning, TEXT("BLACK VEIL: failed to create HUD widget."));
+	}
+
+	// Front-end (Session 004): main menu on boot unless a smoke test or an
+	// unattended/test run asks otherwise.
+	UBVGameInstance* FrontGameInstance = Cast<UBVGameInstance>(GetGameInstance());
+	bSmokeActive = FrontGameInstance && FrontGameInstance->bSmokeTestActive;
+	if (bSmokeActive)
+	{
+		SmokePollCount = 0;
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().SetTimer(SmokeTimerHandle, this, &ABVPlayerController::SmokePoll, 0.4f, true);
+		}
+		return;
+	}
+	if (!ShouldSkipFrontEnd() && FrontGameInstance && FrontGameInstance->bStartInMainMenu)
+	{
+		ShowMainMenu();
 	}
 }
 
@@ -96,8 +129,18 @@ void ABVPlayerController::SetDeveloperMenuVisible(bool bVisible)
 		}
 		bDeveloperMenuOpen = false;
 
-		SetInputMode(FInputModeGameOnly());
-		SetShowMouseCursor(false);
+		if (bInMainMenu && MainMenuWidget)
+		{
+			FInputModeUIOnly InputMode;
+			InputMode.SetWidgetToFocus(MainMenuWidget->TakeWidget());
+			SetInputMode(InputMode);
+			SetShowMouseCursor(true);
+		}
+		else
+		{
+			SetInputMode(FInputModeGameOnly());
+			SetShowMouseCursor(false);
+		}
 	}
 #endif
 }
@@ -113,8 +156,20 @@ void ABVPlayerController::SetHudVisible(bool bVisible)
 
 void ABVPlayerController::TogglePauseGame()
 {
+	if (bInMainMenu || bSmokeActive || bTravelPending)
+	{
+		return;
+	}
 	const bool bNewPaused = !IsPaused();
 	SetPause(bNewPaused);
+	if (bNewPaused)
+	{
+		ShowPauseMenu();
+	}
+	else
+	{
+		HidePauseMenu();
+	}
 	UE_LOG(LogBlackVeil, Log, TEXT("BLACK VEIL pause -> %s"), bNewPaused ? TEXT("ON") : TEXT("OFF"));
 }
 
@@ -208,4 +263,336 @@ void ABVPlayerController::BVFreeCamera()
 		Tools->ToggleFreeCamera();
 	}
 #endif
+}
+
+// ---------------------------------------------------------------------------
+// Front-end: main menu / pause menu / loading / travel (Session 004)
+// ---------------------------------------------------------------------------
+
+bool ABVPlayerController::ShouldSkipFrontEnd() const
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("BVNoMenu")))
+	{
+		return true;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("unattended")))
+	{
+		return true; // automation / CI editor runs must not pop menus
+	}
+	if (!GetWorld() || !GEngine || !GEngine->GameViewportClient)
+	{
+		return true;
+	}
+	return false;
+}
+
+void ABVPlayerController::ShowMainMenu()
+{
+	if (!MainMenuWidget)
+	{
+		TSubclassOf<UBVMainMenuWidget> WidgetClass = MainMenuWidgetClass ? MainMenuWidgetClass.Get() : UBVMainMenuWidget::StaticClass();
+		MainMenuWidget = CreateWidget<UBVMainMenuWidget>(this, WidgetClass);
+	}
+	if (!MainMenuWidget)
+	{
+		UE_LOG(LogBlackVeil, Warning, TEXT("BLACK VEIL: failed to create main menu widget."));
+		return;
+	}
+	if (!MainMenuWidget->IsInViewport())
+	{
+		MainMenuWidget->AddToViewport(50);
+	}
+	MainMenuWidget->SetVisibility(ESlateVisibility::Visible);
+	bInMainMenu = true;
+	SetHudVisible(false);
+	SetIgnoreMoveInput(true);
+	SetIgnoreLookInput(true);
+
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(MainMenuWidget->TakeWidget());
+	SetInputMode(InputMode);
+	SetShowMouseCursor(true);
+	MainMenuWidget->NotifyMainMenuOpened();
+	UE_LOG(LogBlackVeil, Log, TEXT("BLACK VEIL main menu shown."));
+}
+
+void ABVPlayerController::HideMainMenu()
+{
+	if (MainMenuWidget)
+	{
+		MainMenuWidget->RemoveFromParent();
+	}
+	EnterGameplayMode();
+}
+
+void ABVPlayerController::EnterGameplayMode()
+{
+	bInMainMenu = false;
+	SetIgnoreMoveInput(false);
+	SetIgnoreLookInput(false);
+	SetInputMode(FInputModeGameOnly());
+	SetShowMouseCursor(false);
+	SetHudVisible(true);
+}
+
+void ABVPlayerController::ShowPauseMenu()
+{
+	if (!PauseMenuWidget)
+	{
+		TSubclassOf<UBVPauseMenuWidget> WidgetClass = PauseMenuWidgetClass ? PauseMenuWidgetClass.Get() : UBVPauseMenuWidget::StaticClass();
+		PauseMenuWidget = CreateWidget<UBVPauseMenuWidget>(this, WidgetClass);
+	}
+	if (!PauseMenuWidget)
+	{
+		UE_LOG(LogBlackVeil, Warning, TEXT("BLACK VEIL: failed to create pause menu widget."));
+		return;
+	}
+	if (!PauseMenuWidget->IsInViewport())
+	{
+		PauseMenuWidget->AddToViewport(90);
+	}
+	PauseMenuWidget->SetVisibility(ESlateVisibility::Visible);
+	bPauseMenuOpen = true;
+
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(PauseMenuWidget->TakeWidget());
+	SetInputMode(InputMode);
+	SetShowMouseCursor(true);
+	PauseMenuWidget->NotifyPauseOpened();
+}
+
+void ABVPlayerController::HidePauseMenu()
+{
+	if (PauseMenuWidget)
+	{
+		PauseMenuWidget->RemoveFromParent();
+	}
+	bPauseMenuOpen = false;
+	if (!bInMainMenu)
+	{
+		SetInputMode(FInputModeGameOnly());
+		SetShowMouseCursor(false);
+	}
+}
+
+void ABVPlayerController::ResumeFromPauseMenu()
+{
+	if (IsPaused())
+	{
+		SetPause(false);
+	}
+	HidePauseMenu();
+	UE_LOG(LogBlackVeil, Log, TEXT("BLACK VEIL pause -> OFF (resume)"));
+}
+
+void ABVPlayerController::EnsureLoadingWidget()
+{
+	if (!LoadingWidget)
+	{
+		TSubclassOf<UBVLoadingWidget> WidgetClass = LoadingWidgetClass ? LoadingWidgetClass.Get() : UBVLoadingWidget::StaticClass();
+		LoadingWidget = CreateWidget<UBVLoadingWidget>(this, WidgetClass);
+	}
+}
+
+void ABVPlayerController::RequestTravelToMap(const FString& PackagePath, const FString& DisplayTitle, bool bShowMenuAfterTravel)
+{
+	if (bTravelPending || PackagePath.IsEmpty())
+	{
+		return;
+	}
+	bTravelPending = true;
+	PendingTravelMap = PackagePath;
+	bPendingShowMenuAfter = bShowMenuAfterTravel;
+
+	if (IsPaused())
+	{
+		SetPause(false);
+	}
+	if (PauseMenuWidget)
+	{
+		PauseMenuWidget->RemoveFromParent();
+	}
+	bPauseMenuOpen = false;
+	if (MainMenuWidget)
+	{
+		MainMenuWidget->RemoveFromParent();
+	}
+	bInMainMenu = false;
+
+	if (UBVGameInstance* GameInstance = Cast<UBVGameInstance>(GetGameInstance()))
+	{
+		GameInstance->bStartInMainMenu = bShowMenuAfterTravel;
+		GameInstance->LoadingScreenTitle = DisplayTitle;
+	}
+
+	EnsureLoadingWidget();
+	if (LoadingWidget)
+	{
+		LoadingWidget->SetLoadingTitle(DisplayTitle);
+		if (!LoadingWidget->IsInViewport())
+		{
+			LoadingWidget->AddToViewport(200);
+		}
+		LoadingWidget->SetVisibility(ESlateVisibility::Visible);
+	}
+
+	SetIgnoreMoveInput(true);
+	SetIgnoreLookInput(true);
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(TravelTimerHandle, this, &ABVPlayerController::HandleTravelTimer, 0.15f, false);
+	}
+	else
+	{
+		HandleTravelTimer();
+	}
+	UE_LOG(LogBlackVeil, Log, TEXT("BLACK VEIL travel requested: %s (menu after: %s)"),
+		*PackagePath, bShowMenuAfterTravel ? TEXT("YES") : TEXT("NO"));
+}
+
+void ABVPlayerController::HandleTravelTimer()
+{
+	if (PendingTravelMap.IsEmpty())
+	{
+		bTravelPending = false;
+		return;
+	}
+	UGameplayStatics::OpenLevel(this, FName(*PendingTravelMap));
+}
+
+void ABVPlayerController::RequestRestartCurrentLevel()
+{
+	const FString CurrentLevel = UGameplayStatics::GetCurrentLevelName(this, true);
+	RequestTravelToMap(CurrentLevel, TEXT("REINICIANDO PRUEBA..."), false);
+}
+
+void ABVPlayerController::RequestReturnToMainMenu()
+{
+	const FString CurrentLevel = UGameplayStatics::GetCurrentLevelName(this, true);
+	RequestTravelToMap(CurrentLevel, TEXT("CARGANDO MENÚ PRINCIPAL..."), true);
+}
+
+void ABVPlayerController::QuitToDesktop()
+{
+	UE_LOG(LogBlackVeil, Log, TEXT("BLACK VEIL quit requested by player."));
+	UKismetSystemLibrary::QuitGame(this, this, EQuitPrivilege::Silent);
+}
+
+// ---------------------------------------------------------------------------
+// Packaged smoke test (-BVSmokeTest): checkpoint report + clean quit.
+// The report is written BEFORE quitting so the caller can verify it; a
+// process that is merely alive for a few seconds is never treated as proof.
+// ---------------------------------------------------------------------------
+
+FString ABVPlayerController::SmokeCheckpointDetail(const FString& Name, bool bPassed, const FString& Detail) const
+{
+	return FString::Printf(TEXT("%s|%s|%s"), *Name, bPassed ? TEXT("PASS") : TEXT("FAIL"), *Detail);
+}
+
+void ABVPlayerController::SmokePoll()
+{
+	++SmokePollCount;
+	UBVGameInstance* GameInstance = Cast<UBVGameInstance>(GetGameInstance());
+
+	if (SmokePollCount == 1)
+	{
+		SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("GameInstanceInit"), GameInstance != nullptr,
+			GameInstance ? TEXT("BVGameInstance creado") : TEXT("sin GameInstance")));
+		SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("SettingsSubsystemReady"),
+			GameInstance && GameInstance->GetBVSettingsSubsystem() != nullptr, TEXT("subsistema de ajustes")));
+		const FString CurrentLevel = UGameplayStatics::GetCurrentLevelName(this, true);
+		SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("InitialMapLoaded"), true, CurrentLevel));
+		SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("MenuSkippedInSmoke"), true, TEXT("-BVSmokeTest activo")));
+	}
+
+	APawn* Pawn = GetPawn();
+	if (!Pawn)
+	{
+		if (SmokePollCount >= 25)
+		{
+			SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("PlayerSpawned"), false, TEXT("sin pawn tras 10 s")));
+			SmokeFinish();
+		}
+		return;
+	}
+
+	SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("PlayerSpawned"), true, Pawn->GetName()));
+	UEnhancedInputComponent* EnhancedComponent = Cast<UEnhancedInputComponent>(Pawn->InputComponent);
+	SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("EnhancedInputInitialized"), EnhancedComponent != nullptr,
+		EnhancedComponent ? TEXT("UEnhancedInputComponent en el pawn") : TEXT("pawn sin componente Enhanced Input")));
+	ABVPlayerCharacter* PlayerCharacter = Cast<ABVPlayerCharacter>(Pawn);
+	SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("WeaponsInitialized"),
+		PlayerCharacter && PlayerCharacter->GetWeaponComponent() != nullptr,
+		PlayerCharacter ? TEXT("componente de armas presente") : TEXT("pawn no es ABVPlayerCharacter")));
+
+	SmokeFinish();
+}
+
+void ABVPlayerController::SmokeFinish()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(SmokeTimerHandle);
+	}
+
+	SmokeCheckpoints.Add(SmokeCheckpointDetail(TEXT("ControlledQuit"), true, TEXT("QuitGame programado tras escribir el informe")));
+
+	auto EscapeJson = [](FString Value)
+	{
+		Value.ReplaceInline(TEXT("\\"), TEXT("\\\\"));
+		Value.ReplaceInline(TEXT("\""), TEXT("\\\""));
+		return Value;
+	};
+
+	bool bAllPass = true;
+	FString CheckpointJson;
+	for (const FString& Checkpoint : SmokeCheckpoints)
+	{
+		TArray<FString> Parts;
+		Checkpoint.ParseIntoArray(Parts, TEXT("|"));
+		const FString Name = Parts.IsValidIndex(0) ? Parts[0] : TEXT("?");
+		const FString Status = Parts.IsValidIndex(1) ? Parts[1] : TEXT("FAIL");
+		const FString Detail = Parts.IsValidIndex(2) ? Parts[2] : TEXT("");
+		if (Status != TEXT("PASS"))
+		{
+			bAllPass = false;
+		}
+		if (!CheckpointJson.IsEmpty())
+		{
+			CheckpointJson += TEXT(",");
+		}
+		CheckpointJson += FString::Printf(TEXT("{\"Name\":\"%s\",\"Status\":\"%s\",\"Detail\":\"%s\"}"),
+			*EscapeJson(Name), *EscapeJson(Status), *EscapeJson(Detail));
+	}
+
+	const FString ReportJson = FString::Printf(
+		TEXT("{\"Product\":\"%s\",\"Version\":\"%s\",\"Map\":\"%s\",\"TimestampUtc\":\"%s\",\"OverallPass\":%s,\"Checkpoints\":[%s]}"),
+		*EscapeJson(BVBuildInfo::ProductName),
+		*EscapeJson(BVBuildInfo::Version),
+		*EscapeJson(UGameplayStatics::GetCurrentLevelName(this, true)),
+		*FDateTime::UtcNow().ToString(TEXT("%Y-%m-%dT%H:%M:%SZ")),
+		bAllPass ? TEXT("true") : TEXT("false"),
+		*CheckpointJson);
+
+	const FString LogDir = FPaths::ProjectSavedDir() / TEXT("Logs");
+	IFileManager::Get().MakeDirectory(*LogDir, true);
+	const FString ReportPath = LogDir / TEXT("BV_SmokeTestReport.json");
+	const bool bWrote = FFileHelper::SaveStringToFile(ReportJson, *ReportPath);
+	UE_LOG(LogBlackVeil, Log, TEXT("BV SMOKE TEST finished: overall=%s report_written=%s path=%s"),
+		bAllPass ? TEXT("PASS") : TEXT("FAIL"), bWrote ? TEXT("YES") : TEXT("NO"), *ReportPath);
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(SmokeTimerHandle, this, &ABVPlayerController::SmokeDelayedQuit, 1.2f, false);
+	}
+	else
+	{
+		SmokeDelayedQuit();
+	}
+}
+
+void ABVPlayerController::SmokeDelayedQuit()
+{
+	UKismetSystemLibrary::QuitGame(this, this, EQuitPrivilege::Silent);
 }

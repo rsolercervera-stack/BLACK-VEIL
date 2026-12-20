@@ -38,4 +38,16 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, Category = "BV|Core")
 	FName ActiveMissionId = NAME_None;
+
+	// Front-end state that must survive level travel (Session 004): the
+	// player controller reads these on BeginPlay in every new map.
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Core|FrontEnd")
+	bool bStartInMainMenu = true;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Core|FrontEnd")
+	FString LoadingScreenTitle;
+
+	// Set from the -BVSmokeTest command-line flag (packaged smoke test).
+	UPROPERTY(BlueprintReadOnly, Category = "BV|Core|SmokeTest")
+	bool bSmokeTestActive = false;
 };

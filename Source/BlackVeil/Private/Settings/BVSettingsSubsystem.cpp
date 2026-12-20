@@ -232,6 +232,22 @@ void UBVSettingsSubsystem::ConfirmPendingResolution()
 	UE_LOG(LogBlackVeil, Log, TEXT("BLACK VEIL resolution confirmed by player."));
 }
 
+void UBVSettingsSubsystem::RevertPendingResolution()
+{
+	if (!bHasPendingResolution)
+	{
+		return;
+	}
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UWorld* World = GameInstance->GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(ResolutionRevertTimerHandle);
+		}
+	}
+	HandleResolutionRevertTimeout();
+}
+
 void UBVSettingsSubsystem::HandleResolutionRevertTimeout()
 {
 	if (!bHasPendingResolution)
