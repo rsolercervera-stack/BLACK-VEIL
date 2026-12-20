@@ -36,6 +36,20 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
+$bvSyntaxValidator = Join-Path $PSScriptRoot "..\Validation\ValidatePowerShell.ps1"
+if (Test-Path -LiteralPath $bvSyntaxValidator -PathType Leaf) {
+    try {
+        & $bvSyntaxValidator
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[BV] Sintaxis PowerShell invalida (codigo $LASTEXITCODE). Abortando ANTES de importar modulos; corrige los errores de arriba." -ForegroundColor Red
+            exit 2
+        }
+    } catch {
+        Write-Host "[BV] No se pudo validar la sintaxis PowerShell: $($_.Exception.Message). Abortando." -ForegroundColor Red
+        exit 2
+    }
+}
+
 Import-Module (Join-Path $PSScriptRoot "BVVerticalSlice.Common.psm1") -Force
 
 $root = Get-BVProjectRoot -Requested $ProjectRoot
@@ -341,12 +355,12 @@ function Get-BVReportOrThrow {
     $full = Join-Path $root $Relative
     if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
         $script:failedExecStatus = "OutputValidationFailed"
-        throw "$What: falta el informe $Relative (el proceso termino sin escribirlo)"
+        throw "${What}: falta el informe $Relative (el proceso termino sin escribirlo)"
     }
     try { return (Get-Content -LiteralPath $full -Raw | ConvertFrom-Json) }
     catch {
         $script:failedExecStatus = "OutputValidationFailed"
-        throw "$What: informe $Relative ilegible: $($_.Exception.Message)"
+        throw "${What}: informe $Relative ilegible: $($_.Exception.Message)"
     }
 }
 

@@ -37,6 +37,20 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
+$bvSyntaxValidator = Join-Path $PSScriptRoot "..\Validation\ValidatePowerShell.ps1"
+if (Test-Path -LiteralPath $bvSyntaxValidator -PathType Leaf) {
+    try {
+        & $bvSyntaxValidator
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[BV] Sintaxis PowerShell invalida (codigo $LASTEXITCODE). Abortando ANTES de importar modulos; corrige los errores de arriba." -ForegroundColor Red
+            exit 2
+        }
+    } catch {
+        Write-Host "[BV] No se pudo validar la sintaxis PowerShell: $($_.Exception.Message). Abortando." -ForegroundColor Red
+        exit 2
+    }
+}
+
 Import-Module (Join-Path $PSScriptRoot "BVVerticalSlice.Common.psm1") -Force
 
 $runStartedAt = Get-Date
