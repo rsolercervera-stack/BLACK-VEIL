@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "note": "BLACK VEIL vertical-slice asset manifest. Only PolyHaven (CC0) texture sets are listed. 'verified' means the PolyHaven file API endpoint and the CC0 license page were checked remotely on 2026-12-20. 'candidate' entries are resolved live at download time through the official PolyHaven API (preferred id first, then scored search over the assets index); an entry is only downloaded after the API confirms existence, size and md5. No URL, hash or license is invented here.",
+  "defaults": {
+    "source": "polyhaven",
+    "api_files_endpoint": "https://api.polyhaven.com/files/{id}",
+    "api_assets_endpoint": "https://api.polyhaven.com/assets?t=textures",
+    "author": "Poly Haven contributors",
+    "license": "CC0-1.0",
+    "license_url": "https://polyhaven.com/license",
+    "attribution_required": false,
+    "redistribution": "allowed (CC0 public domain dedication)",
+    "resolution": "2k",
+    "secondary_resolution": "1k",
+    "format": "jpg",
+    "maps": ["diffuse", "normal", "roughness"]
+  },
+  "entries": [
+    {
+      "id": "concrete_floor",
+      "type": "texture_set",
+      "status": "verified",
+      "preferred_ids": ["concrete_floor"],
+      "search_terms": ["concrete floor"],
+      "resolution": "2k",
+      "priority": "high",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_concrete_floor",
+      "size_estimate_mb": 12,
+      "note": "Files API verified remotely: Diffuse/nor_dx/rough/arm keys exist at 1k/2k/4k/8k with md5+size per file (e.g. 2k diffuse jpg = 4169270 bytes)."
+    },
+    {
+      "id": "concrete_wall",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_ids": [],
+      "search_terms": ["concrete wall", "damaged concrete", "concrete"],
+      "resolution": "2k",
+      "priority": "high",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_concrete_wall",
+      "size_estimate_mb": 12,
+      "note": "Resolved live by scored search (name/tags/category) at download time."
+    },
+    {
+      "id": "asphalt",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_ids": [],
+      "search_terms": ["asphalt"],
+      "resolution": "2k",
+      "priority": "medium",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_asphalt",
+      "size_estimate_mb": 10,
+      "note": "Exterior apron of the training range."
+    },
+    {
+      "id": "gravel",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_ids": [],
+      "search_terms": ["gravel"],
+      "resolution": "1k",
+      "priority": "low",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_gravel",
+      "size_estimate_mb": 4,
+      "note": "Exterior ground detail."
+    },
+    {
+      "id": "metal_plate",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_ids": [],
+      "search_terms": ["metal plate", "diamond plate", "metal"],
+      "resolution": "2k",
+      "priority": "high",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_metal_plate",
+      "size_estimate_mb": 12,
+      "note": "Steel structures, doors, barriers."
+    },
+    {
+      "id": "corrugated_metal",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_ids": [],
+      "search_terms": ["corrugated metal", "painted metal", "metal"],
+      "resolution": "2k",
+      "priority": "medium",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_corrugated_metal",
+      "size_estimate_mb": 12,
+      "note": "Cladding and containers."
+    },
+    {
+      "id": "wood_planks",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_ids": [],
+      "search_terms": ["wood planks", "planks", "wood"],
+      "resolution": "2k",
+      "priority": "medium",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_wood_planks",
+      "size_estimate_mb": 12,
+      "note": "Crates and pallets."
+    },
+    {
+      "id": "dark_wood",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_ids": [],
+      "search_terms": ["dark wood", "wood"],
+      "resolution": "1k",
+      "priority": "low",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_dark_wood",
+      "size_estimate_mb": 6,
+      "note": "Interior furniture later."
+    },
+    {
+      "id": "plaster_wall",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_ids": [],
+      "search_terms": ["plaster wall", "plaster", "white wall"],
+      "resolution": "2k",
+      "priority": "medium",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_plaster_wall",
+      "size_estimate_mb": 10,
+      "note": "Interior walls."
+    },
+    {
+      "id": "rubber_dark",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_ids": [],
+      "search_terms": ["rubber", "dark rubber"],
+      "resolution": "1k",
+      "priority": "low",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_rubber_dark",
+      "size_estimate_mb": 4,
+      "note": "Mats, grips, seals."
+    },
+    {
+      "id": "fabric_dark",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_terms_note": "search only",
+      "preferred_ids": [],
+      "search_terms": ["fabric", "canvas"],
+      "resolution": "1k",
+      "priority": "low",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_fabric_dark",
+      "size_estimate_mb": 4,
+      "note": "Sandbags, covers."
+    },
+    {
+      "id": "marble_dark",
+      "type": "texture_set",
+      "status": "candidate",
+      "preferred_ids": [],
+      "search_terms": ["marble"],
+      "resolution": "2k",
+      "priority": "low",
+      "unreal_destination": "/Game/BlackVeil/Textures/T_BV_marble_dark",
+      "size_estimate_mb": 10,
+      "note": "Future mansion (Operacion Medianoche); not required for the slice."
+    }
+  ],
+  "manual_sources": [
+    {
+      "id": "fab_free_weapons_or_characters",
+      "status": "manual_only",
+      "note": "No Fab (or any login-gated) asset is required for this slice. If a suitable free weapon/character pack is ever selected on Fab, register here: exact store URL, author, license name + license URL, written confirmation that game use + redistribution inside the shipped build are permitted, file size, and the manual download/import steps. Until then, procedural presentation is used.",
+      "source_url": "https://www.fab.com/",
+      "license": null,
+      "license_url": null,
+      "attribution_required": null
+    }
+  ],
+  "procedural_fallbacks": [
+    "Tools/Assets/generate_procedural_textures.py (offline original textures, generated on the owner PC)",
+    "Tools/Audio/generate_provisional_audio.py (offline original WAV effects, generated on the owner PC)"
+  ]
+}

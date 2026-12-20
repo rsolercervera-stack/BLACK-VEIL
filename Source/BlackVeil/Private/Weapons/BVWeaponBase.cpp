@@ -330,7 +330,7 @@ void ABVWeaponBase::ApplyPresentationMaterials()
 	// Optional project materials created by Tools/Editor/bv_generate_materials.py.
 	// Null-checked: the procedural presentation must work without them.
 	if (UMaterialInterface* Polymer = LoadObject<UMaterialInterface>(nullptr,
-		TEXT("/Game/BlackVeil/Weapons/Materials/MI_BV_WeaponPolymer.MI_BV_WeaponPolymer")))
+		TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_WeaponPolymer.MI_BV_WeaponPolymer")))
 	{
 		for (UStaticMeshComponent* Part : PolymerParts)
 		{
@@ -341,7 +341,7 @@ void ABVWeaponBase::ApplyPresentationMaterials()
 		}
 	}
 	if (UMaterialInterface* Metal = LoadObject<UMaterialInterface>(nullptr,
-		TEXT("/Game/BlackVeil/Weapons/Materials/MI_BV_WeaponMetal.MI_BV_WeaponMetal")))
+		TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_WeaponMetal.MI_BV_WeaponMetal")))
 	{
 		for (UStaticMeshComponent* Part : MetalParts)
 		{
@@ -352,7 +352,7 @@ void ABVWeaponBase::ApplyPresentationMaterials()
 		}
 	}
 	if (UMaterialInterface* Flash = LoadObject<UMaterialInterface>(nullptr,
-		TEXT("/Game/BlackVeil/Weapons/Materials/MI_BV_MuzzleFlash.MI_BV_MuzzleFlash")))
+		TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_MuzzleFlash.MI_BV_MuzzleFlash")))
 	{
 		if (MuzzleFlashComponent)
 		{

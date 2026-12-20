@@ -40,3 +40,9 @@ credentials.json
 # Python caches
 __pycache__/
 *.pyc
+
+# BLACK VEIL vertical-slice caches (regenerated locally, never commit)
+Tools/Assets/cache/
+Tools/Assets/Downloads/
+Tools/Assets/Generated/
+Tools/Audio/Generated/
