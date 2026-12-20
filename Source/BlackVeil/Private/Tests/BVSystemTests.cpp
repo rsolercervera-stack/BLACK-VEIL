@@ -1,0 +1,123 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "CoreMinimal.h"
+#include "Misc/AutomationTest.h"
+#include "Damage/BVLocalizedDamageComponent.h"
+#include "Damage/BVRegionProfile.h"
+#include "Inventory/BVInventoryComponent.h"
+#include "AI/BVMoraleComponent.h"
+
+/**
+ * Pure-logic automation tests for the BLACK VEIL signature systems.
+ * They exercise components without a world/pawn, which is exactly the point:
+ * body-condition, inventory and morale rules must be deterministic and
+ * testable in isolation. Run with: Automation RunTests BLACK VEIL
+ */
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVLocalizedDamageTest, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, "BLACK VEIL.Damage.LocalizedBodyStates")
+bool FBVLocalizedDamageTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UBVLocalizedDamageComponent* Damage = NewObject<UBVLocalizedDamageComponent>();
+	Damage->RealismProfile = EBVRealismProfile::Tactical;
+	Damage->ResetAllRegions();
+
+	TestEqual(TEXT("All regions start Normal"), (int32)Damage->GetRegionState(EBVBodyRegion::ThighLeft), (int32)EBVRegionState::Normal);
+	TestTrue(TEXT("Mobility starts at 1.0"), FMath::IsNearlyEqual(Damage->GetMobilityFactor(), 1.0f));
+
+	// One strong leg hit: region incapacitated, mobility reduced, NOT global incapacitation.
+	Damage->ApplyHitToRegion(EBVBodyRegion::ThighLeft, 0.9f, 1001);
+	TestEqual(TEXT("Thigh incapacitated by strong hit"), (int32)Damage->GetRegionState(EBVBodyRegion::ThighLeft), (int32)EBVRegionState::Incapacitated);
+	TestTrue(TEXT("Mobility reduced by one leg"), Damage->GetMobilityFactor() < 0.75f);
+	TestFalse(TEXT("One leg down is not full incapacitation"), Damage->IsIncapacitated());
+
+	// Duplicate event id must be a deterministic no-op (even with max intensity).
+	const EBVRegionState BeforeDuplicate = Damage->GetRegionState(EBVBodyRegion::Head);
+	Damage->ApplyHitToRegion(EBVBodyRegion::Head, 1.0f, 1001);
+	TestEqual(TEXT("Duplicate EventId is a no-op"), (int32)Damage->GetRegionState(EBVBodyRegion::Head), (int32)BeforeDuplicate);
+
+	// Both legs down: grounded by injury, mobility near zero.
+	Damage->ApplyHitToRegion(EBVBodyRegion::ThighRight, 0.9f, 1002);
+	TestTrue(TEXT("Both legs down grounds the character"), Damage->IsGroundedByInjury());
+	TestTrue(TEXT("Grounded mobility is minimal"), Damage->GetMobilityFactor() <= 0.11f);
+
+	// Equipment absorbs: never worse than Affected.
+	Damage->ApplyHitToRegion(EBVBodyRegion::Equipment, 1.0f, 1003);
+	TestEqual(TEXT("Equipment capped at Affected"), (int32)Damage->GetRegionState(EBVBodyRegion::Equipment), (int32)EBVRegionState::Affected);
+
+	// Arm incapacitation removes arm function.
+	Damage->ApplyHitToRegion(EBVBodyRegion::HandRight, 0.9f, 1004);
+	TestFalse(TEXT("Right arm unusable after hand incapacitation"), Damage->CanUseArm(false));
+	TestTrue(TEXT("Left arm still usable"), Damage->CanUseArm(true));
+
+	// Reset restores everything.
+	Damage->ResetAllRegions();
+	TestEqual(TEXT("Reset restores leg"), (int32)Damage->GetRegionState(EBVBodyRegion::ThighLeft), (int32)EBVRegionState::Normal);
+	TestTrue(TEXT("Reset restores mobility"), FMath::IsNearlyEqual(Damage->GetMobilityFactor(), 1.0f));
+	TestFalse(TEXT("Reset clears incapacitation"), Damage->IsIncapacitated());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVRegionProfileTest, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, "BLACK VEIL.Damage.RegionProfileMapping")
+bool FBVRegionProfileTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UBVRegionProfile* Profile = NewObject<UBVRegionProfile>();
+	Profile->BoneToRegion.Add(TEXT("thigh_l"), EBVBodyRegion::ThighLeft);
+	Profile->BoneToRegion.Add(TEXT("head"), EBVBodyRegion::Head);
+	Profile->FallbackRegion = EBVBodyRegion::Equipment;
+
+	TestEqual(TEXT("Known bone maps to its region"), (int32)Profile->ResolveRegion(TEXT("thigh_l")), (int32)EBVBodyRegion::ThighLeft);
+	TestEqual(TEXT("Unknown bone uses safe fallback"), (int32)Profile->ResolveRegion(TEXT("nonexistent_bone")), (int32)EBVBodyRegion::Equipment);
+	TestEqual(TEXT("Missing bone uses safe fallback"), (int32)Profile->ResolveRegion(NAME_None), (int32)EBVBodyRegion::Equipment);
+	TestTrue(TEXT("HasBoneMapping true for known bone"), Profile->HasBoneMapping(TEXT("head")));
+	TestFalse(TEXT("HasBoneMapping false for unknown bone"), Profile->HasBoneMapping(TEXT("nope")));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVInventoryTest, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, "BLACK VEIL.Inventory.NoNegativeAmmo")
+bool FBVInventoryTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UBVInventoryComponent* Inventory = NewObject<UBVInventoryComponent>();
+	Inventory->AddItem(TEXT("VXR-4"), 90);
+	TestEqual(TEXT("Reserve added"), Inventory->GetItemCount(TEXT("VXR-4")), 90);
+	TestTrue(TEXT("Remove within count succeeds"), Inventory->RemoveItem(TEXT("VXR-4"), 30));
+	TestEqual(TEXT("Reserve after remove"), Inventory->GetItemCount(TEXT("VXR-4")), 60);
+	TestFalse(TEXT("Remove beyond count is refused"), Inventory->RemoveItem(TEXT("VXR-4"), 61));
+	TestEqual(TEXT("Count unchanged after refused remove"), Inventory->GetItemCount(TEXT("VXR-4")), 60);
+	Inventory->SetItemCount(TEXT("VXR-4"), -5);
+	TestEqual(TEXT("Negative counts clamp to zero"), Inventory->GetItemCount(TEXT("VXR-4")), 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVMoraleTest, EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter, "BLACK VEIL.AI.MoraleThresholds")
+bool FBVMoraleTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	UBVMoraleComponent* Morale = NewObject<UBVMoraleComponent>();
+	Morale->Personality = EBVPersonality::Nervous;
+	Morale->ResetMorale();
+	TestTrue(TEXT("Morale starts full"), FMath::IsNearlyEqual(Morale->GetMorale01(), 1.0f));
+
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Morale->NotifyDamaged(1.0f);
+	}
+	TestTrue(TEXT("Nervous morale crosses surrender threshold after repeated damage"), Morale->GetMorale01() <= Morale->SurrenderThreshold);
+	TestTrue(TEXT("ShouldSurrender reports true"), Morale->ShouldSurrender());
+
+	Morale->ResetMorale();
+	TestFalse(TEXT("Reset clears surrender"), Morale->ShouldSurrender());
+
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

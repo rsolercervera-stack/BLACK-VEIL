@@ -1,0 +1,38 @@
+# Unreal Engine generated files
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+# Scipts compiled etc
+*.sln
+*.suo
+*.VC.db
+*.VC.opendb
+*.pdb
+*.ilk
+*.exp
+*.lib
+.obj
+
+# Visual Studio / IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.user.*
+*.launch
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs and local sandboxes (never commit secrets or bulky output)
+Tools/Logs/
+*.log
+
+# Secrets / local config that must never be committed
+.env
+*.key
+*.pem
+credentials.json

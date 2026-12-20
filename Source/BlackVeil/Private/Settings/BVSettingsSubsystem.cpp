@@ -1,0 +1,164 @@
+#include "Settings/BVSettingsSubsystem.h"
+#include "Core/BVLog.h"
+#include "Save/BVSaveGame.h"
+#include "Engine/GameUserSettings.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
+
+namespace
+{
+	const TCHAR* SettingsSlotName = TEXT("BlackVeil_Settings");
+}
+
+void UBVSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	// Dedicated settings slot: loading settings must never overwrite a campaign save.
+	if (UGameplayStatics::DoesSaveGameExist(SettingsSlotName, 0))
+	{
+		if (USaveGame* Loaded = UGameplayStatics::LoadGameFromSlot(SettingsSlotName, 0))
+		{
+			if (UBVSaveGame* BvSave = Cast<UBVSaveGame>(Loaded))
+			{
+				Settings = BvSave->Settings;
+				UE_LOG(LogBVSave, Log, TEXT("BLACK VEIL settings loaded from dedicated slot."));
+			}
+		}
+	}
+
+	ClampSettings(Settings);
+}
+
+void UBVSettingsSubsystem::ClampSettings(FBVGameSettings& InOutSettings) const
+{
+	InOutSettings.QualityPreset = FMath::Clamp(InOutSettings.QualityPreset, 0, 4);
+	InOutSettings.Resolution.X = FMath::Clamp(InOutSettings.Resolution.X, 640.0f, 7680.0f);
+	InOutSettings.Resolution.Y = FMath::Clamp(InOutSettings.Resolution.Y, 360.0f, 4320.0f);
+	InOutSettings.ResolutionScale = FMath::Clamp(InOutSettings.ResolutionScale, 50.0f, 120.0f);
+	InOutSettings.FrameRateLimit = (InOutSettings.FrameRateLimit < 0.0f) ? 0.0f : InOutSettings.FrameRateLimit;
+	InOutSettings.LookSensitivity = FMath::Clamp(InOutSettings.LookSensitivity, 0.05f, 5.0f);
+	InOutSettings.AimSensitivityMultiplier = FMath::Clamp(InOutSettings.AimSensitivityMultiplier, 0.05f, 2.0f);
+	InOutSettings.MasterVolume = FMath::Clamp(InOutSettings.MasterVolume, 0.0f, 1.0f);
+	InOutSettings.MusicVolume = FMath::Clamp(InOutSettings.MusicVolume, 0.0f, 1.0f);
+	InOutSettings.EffectsVolume = FMath::Clamp(InOutSettings.EffectsVolume, 0.0f, 1.0f);
+	InOutSettings.DialogueVolume = FMath::Clamp(InOutSettings.DialogueVolume, 0.0f, 1.0f);
+	InOutSettings.AmbienceVolume = FMath::Clamp(InOutSettings.AmbienceVolume, 0.0f, 1.0f);
+	InOutSettings.SubtitleScale = FMath::Clamp(InOutSettings.SubtitleScale, 0.5f, 2.0f);
+	InOutSettings.UiScale = FMath::Clamp(InOutSettings.UiScale, 0.5f, 2.0f);
+}
+
+void UBVSettingsSubsystem::SetSettings(const FBVGameSettings& NewSettings)
+{
+	Settings = NewSettings;
+	ClampSettings(Settings);
+	ApplySettingsToGameUserSettings();
+	OnSettingsChanged.Broadcast();
+}
+
+void UBVSettingsSubsystem::ImportSettings(const FBVGameSettings& InSettings)
+{
+	SetSettings(InSettings);
+}
+
+void UBVSettingsSubsystem::ResetToDefaults()
+{
+	Settings = FBVGameSettings();
+	ApplySettingsToGameUserSettings();
+	OnSettingsChanged.Broadcast();
+	UE_LOG(LogBlackVeil, Log, TEXT("BLACK VEIL settings reset to defaults."));
+}
+
+void UBVSettingsSubsystem::ApplySettingsToGameUserSettings()
+{
+	UGameUserSettings* UserSettings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	if (!UserSettings)
+	{
+		UE_LOG(LogBlackVeil, Warning, TEXT("BLACK VEIL: GameUserSettings unavailable, settings kept in memory only."));
+		return;
+	}
+
+	const FIntPoint IntResolution(
+		FMath::RoundToInt(Settings.Resolution.X),
+		FMath::RoundToInt(Settings.Resolution.Y));
+
+	UserSettings->SetScreenResolution(IntResolution);
+	UserSettings->SetFullscreenMode(Settings.bFullScreen ? EWindowMode::FullScreen : EWindowMode::Windowed);
+	UserSettings->SetVSync(Settings.bVSync);
+	UserSettings->SetResolutionScaleValue(Settings.ResolutionScale);
+	UserSettings->SetFrameRateLimit(Settings.FrameRateLimit);
+
+	if (Settings.QualityPreset < 4)
+	{
+		UserSettings->SetOverallScalabilityLevel(Settings.QualityPreset);
+	}
+
+	UserSettings->ApplySettings(false);
+	UserSettings->SaveSettings();
+
+	// Persist into the dedicated settings slot (never into a campaign slot).
+	if (UBVSaveGame* SaveObject = Cast<UBVSaveGame>(UGameplayStatics::CreateSaveGameObject(UBVSaveGame::StaticClass())))
+	{
+		SaveObject->SaveVersion = 1;
+		SaveObject->Settings = Settings;
+		SaveObject->SavedAtUtc = FDateTime::UtcNow();
+		UGameplayStatics::SaveGameToSlot(SaveObject, SettingsSlotName, 0);
+	}
+}
+
+void UBVSettingsSubsystem::ApplyResolutionWithConfirmation(FVector2D NewResolution, bool bFullScreen)
+{
+	PreConfirmationSettings = Settings;
+	bHasPendingResolution = true;
+
+	Settings.Resolution = NewResolution;
+	Settings.bFullScreen = bFullScreen;
+	ClampSettings(Settings);
+	ApplySettingsToGameUserSettings();
+
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UWorld* World = GameInstance->GetWorld())
+		{
+			FTimerManager& TimerManager = World->GetTimerManager();
+			TimerManager.ClearTimer(ResolutionRevertTimerHandle);
+			TimerManager.SetTimer(ResolutionRevertTimerHandle, this, &UBVSettingsSubsystem::HandleResolutionRevertTimeout, 10.0f, false);
+			UE_LOG(LogBlackVeil, Log, TEXT("BLACK VEIL resolution change pending confirmation for 10 seconds."));
+			return;
+		}
+	}
+
+	UE_LOG(LogBlackVeil, Warning, TEXT("BLACK VEIL: no world available for resolution revert timer; keeping new resolution."));
+	bHasPendingResolution = false;
+}
+
+void UBVSettingsSubsystem::ConfirmPendingResolution()
+{
+	if (!bHasPendingResolution)
+	{
+		return;
+	}
+	bHasPendingResolution = false;
+
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UWorld* World = GameInstance->GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(ResolutionRevertTimerHandle);
+		}
+	}
+	UE_LOG(LogBlackVeil, Log, TEXT("BLACK VEIL resolution confirmed by player."));
+}
+
+void UBVSettingsSubsystem::HandleResolutionRevertTimeout()
+{
+	if (!bHasPendingResolution)
+	{
+		return;
+	}
+	UE_LOG(LogBlackVeil, Warning, TEXT("BLACK VEIL resolution not confirmed: reverting to previous settings."));
+	bHasPendingResolution = false;
+	Settings = PreConfirmationSettings;
+	ApplySettingsToGameUserSettings();
+	OnSettingsChanged.Broadcast();
+}

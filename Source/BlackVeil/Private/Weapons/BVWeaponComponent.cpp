@@ -1,0 +1,889 @@
+#include "Weapons/BVWeaponComponent.h"
+#include "Core/BVLog.h"
+#include "Weapons/BVWeaponBase.h"
+#include "Inventory/BVInventoryComponent.h"
+#include "Damage/BVLocalizedDamageComponent.h"
+#include "Damage/BVCharacterConditionComponent.h"
+#include "Movement/BVMovementComponent.h"
+#include "Camera/CameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
+#include "Engine/World.h"
+
+UBVWeaponComponent::UBVWeaponComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = true;
+}
+
+void UBVWeaponComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	EnsureDefaultDefinitions();
+	InitializeInstancesIfNeeded();
+	if (WeaponDefinitions.Num() > 0)
+	{
+		EquipSlot(FMath::Clamp(StartingSlotIndex, 0, WeaponDefinitions.Num() - 1));
+	}
+}
+
+void UBVWeaponComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ClearActionTimers();
+	if (CurrentWeaponActor.IsValid())
+	{
+		CurrentWeaponActor->Destroy();
+		CurrentWeaponActor = nullptr;
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void UBVWeaponComponent::EnsureDefaultDefinitions()
+{
+	if (WeaponDefinitions.Num() > 0)
+	{
+		return;
+	}
+	UE_LOG(LogBVWeapons, Warning, TEXT("BV weapon component has no definition assets assigned: creating transient lab definitions (VXR-4, P-17). Assign DA_ weapon assets in the editor to replace them."));
+
+	UBVWeaponDefinition* Rifle = NewObject<UBVWeaponDefinition>(this, TEXT("BV_Default_VXR4"));
+	Rifle->WeaponId = TEXT("VXR-4");
+	Rifle->DisplayName = FText::FromString(TEXT("VXR-4"));
+	Rifle->Category = EBVWeaponCategory::AssaultRifle;
+	Rifle->MagazineSize = 30;
+	Rifle->StartingReserveAmmo = 120;
+	Rifle->RoundsPerMinute = 700.0f;
+	Rifle->ReloadDurationSeconds = 1.6f;
+	Rifle->EmptyReloadDurationSeconds = 2.1f;
+	Rifle->EquipDurationSeconds = 0.35f;
+	Rifle->DefaultFireMode = EBVFireMode::FullAuto;
+	Rifle->BaseSpreadDegrees = 1.2f;
+	Rifle->NormalizedDamageIntensity = 0.55f;
+	WeaponDefinitions.Add(Rifle);
+
+	UBVWeaponDefinition* Pistol = NewObject<UBVWeaponDefinition>(this, TEXT("BV_Default_P17"));
+	Pistol->WeaponId = TEXT("P-17");
+	Pistol->DisplayName = FText::FromString(TEXT("P-17"));
+	Pistol->Category = EBVWeaponCategory::Pistol;
+	Pistol->MagazineSize = 17;
+	Pistol->StartingReserveAmmo = 68;
+	Pistol->RoundsPerMinute = 320.0f;
+	Pistol->ReloadDurationSeconds = 1.1f;
+	Pistol->EmptyReloadDurationSeconds = 1.4f;
+	Pistol->EquipDurationSeconds = 0.25f;
+	Pistol->DefaultFireMode = EBVFireMode::SemiAuto;
+	Pistol->BaseSpreadDegrees = 2.0f;
+	Pistol->NormalizedDamageIntensity = 0.45f;
+	WeaponDefinitions.Add(Pistol);
+}
+
+void UBVWeaponComponent::InitializeInstancesIfNeeded()
+{
+	if (bInstancesInitialized)
+	{
+		return;
+	}
+	bInstancesInitialized = true;
+
+	UBVInventoryComponent* Inventory = GetInventory();
+	for (UBVWeaponDefinition* Definition : WeaponDefinitions)
+	{
+		if (!Definition || Definition->WeaponId.IsNone())
+		{
+			continue;
+		}
+		FBVWeaponInstanceState& Instance = WeaponInstances.FindOrAdd(Definition->WeaponId);
+		if (!Instance.bInitialized)
+		{
+			Instance.WeaponId = Definition->WeaponId;
+			Instance.MagazineAmmo = FMath::Max(0, Definition->MagazineSize);
+			Instance.CurrentFireMode = Definition->DefaultFireMode;
+			Instance.bFlashlightOn = false;
+			Instance.bInitialized = true;
+			if (Inventory && Inventory->GetItemCount(Definition->WeaponId) == 0)
+			{
+				Inventory->SetItemCount(Definition->WeaponId, FMath::Max(0, Definition->StartingReserveAmmo));
+			}
+		}
+	}
+}
+
+UBVInventoryComponent* UBVWeaponComponent::GetInventory() const
+{
+	AActor* Owner = GetOwner();
+	return Owner ? Owner->FindComponentByClass<UBVInventoryComponent>() : nullptr;
+}
+
+UBVWeaponDefinition* UBVWeaponComponent::GetDefinitionForSlot(int32 SlotIndex) const
+{
+	if (!WeaponDefinitions.IsValidIndex(SlotIndex))
+	{
+		return nullptr;
+	}
+	return WeaponDefinitions[SlotIndex];
+}
+
+FBVWeaponInstanceState* UBVWeaponComponent::GetCurrentInstance()
+{
+	if (!CurrentDefinition.IsValid())
+	{
+		return nullptr;
+	}
+	return WeaponInstances.Find(CurrentDefinition->WeaponId);
+}
+
+const FBVWeaponInstanceState* UBVWeaponComponent::GetCurrentInstance() const
+{
+	if (!CurrentDefinition.IsValid())
+	{
+		return nullptr;
+	}
+	return WeaponInstances.Find(CurrentDefinition->WeaponId);
+}
+
+void UBVWeaponComponent::SetWeaponState(EBVWeaponState NewState)
+{
+	if (WeaponState == NewState)
+	{
+		return;
+	}
+	WeaponState = NewState;
+	OnWeaponStateChanged.Broadcast(NewState);
+}
+
+void UBVWeaponComponent::ClearActionTimers()
+{
+	if (UWorld* World = GetWorld())
+	{
+		FTimerManager& Timers = World->GetTimerManager();
+		Timers.ClearTimer(ReloadTimerHandle);
+		Timers.ClearTimer(EquipTimerHandle);
+		Timers.ClearTimer(InspectTimerHandle);
+		Timers.ClearTimer(BlockedStateTimerHandle);
+	}
+}
+
+bool UBVWeaponComponent::EquipSlot(int32 SlotIndex)
+{
+	EnsureDefaultDefinitions();
+	InitializeInstancesIfNeeded();
+
+	UBVWeaponDefinition* Definition = GetDefinitionForSlot(SlotIndex);
+	if (!Definition || Definition->WeaponId.IsNone())
+	{
+		UE_LOG(LogBVWeapons, Warning, TEXT("BV EquipSlot(%d) refused: no valid definition."), SlotIndex);
+		return false;
+	}
+
+	ClearActionTimers();
+	bTriggerHeld = false;
+
+	if (CurrentWeaponActor.IsValid())
+	{
+		CurrentWeaponActor->Destroy();
+		CurrentWeaponActor = nullptr;
+	}
+
+	AActor* Owner = GetOwner();
+	UWorld* World = GetWorld();
+	if (!Owner || !World)
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.Owner = Owner;
+	SpawnParams.Instigator = Cast<APawn>(Owner);
+	CurrentWeaponActor = World->SpawnActor<ABVWeaponBase>(ABVWeaponBase::StaticClass(), Owner->GetActorLocation(), Owner->GetActorRotation(), SpawnParams);
+	if (!CurrentWeaponActor.IsValid())
+	{
+		CurrentSlotIndex = INDEX_NONE;
+		CurrentDefinition = nullptr;
+		SetWeaponState(EBVWeaponState::Unequipped);
+		return false;
+	}
+
+	CurrentWeaponActor->SetWeaponDefinition(Definition);
+
+	// Attach: camera viewmodel for the local player, capsule-mounted for AI pawns.
+	bAttachedToCamera = false;
+	UCameraComponent* Camera = Owner->FindComponentByClass<UCameraComponent>();
+	const APawn* OwnerPawn = Cast<APawn>(Owner);
+	const bool bIsLocalPlayer = OwnerPawn && Cast<APlayerController>(OwnerPawn->GetController()) != nullptr;
+	if (Camera && bIsLocalPlayer)
+	{
+		CurrentWeaponActor->AttachToComponent(Camera, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		CurrentWeaponActor->SetActorRelativeLocation(Definition->ViewmodelLocation);
+		CurrentWeaponActor->SetActorRelativeRotation(Definition->ViewmodelRotation);
+		bAttachedToCamera = true;
+	}
+	else if (ACharacter* OwnerChar = Cast<ACharacter>(Owner))
+	{
+		CurrentWeaponActor->AttachToComponent(OwnerChar->GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		CurrentWeaponActor->SetActorRelativeLocation(FVector(28.0f, 22.0f, 12.0f));
+		CurrentWeaponActor->SetActorRelativeRotation(FRotator::ZeroRotator);
+	}
+
+	CurrentSlotIndex = SlotIndex;
+	CurrentDefinition = Definition;
+
+	if (FBVWeaponInstanceState* Instance = GetCurrentInstance())
+	{
+		CurrentWeaponActor->SetFlashlightEnabled(Instance->bFlashlightOn);
+	}
+	else
+	{
+		CurrentWeaponActor->SetFlashlightEnabled(false);
+	}
+
+	RecoilOffset = FVector::ZeroVector;
+	RecoilVelocity = FVector::ZeroVector;
+	SwayOffset = FVector::ZeroVector;
+	bHasLastControlRotation = false;
+
+	if (Definition->EquipDurationSeconds > 0.01f && World)
+	{
+		SetWeaponState(EBVWeaponState::Equipping);
+		World->GetTimerManager().SetTimer(EquipTimerHandle, this, &UBVWeaponComponent::FinishEquip, Definition->EquipDurationSeconds, false);
+	}
+	else
+	{
+		SetWeaponState(bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle);
+	}
+
+	OnWeaponEquipped.Broadcast(Definition->WeaponId, Definition->DisplayName);
+	BroadcastAmmo();
+	UE_LOG(LogBVWeapons, Log, TEXT("BV equipped %s (slot %d)."), *Definition->WeaponId.ToString(), SlotIndex);
+	return true;
+}
+
+bool UBVWeaponComponent::EquipById(FName WeaponId)
+{
+	EnsureDefaultDefinitions();
+	for (int32 Index = 0; Index < WeaponDefinitions.Num(); ++Index)
+	{
+		if (WeaponDefinitions[Index] && WeaponDefinitions[Index]->WeaponId == WeaponId)
+		{
+			return EquipSlot(Index);
+		}
+	}
+	return false;
+}
+
+void UBVWeaponComponent::CycleNextWeapon()
+{
+	if (WeaponDefinitions.Num() <= 1)
+	{
+		return;
+	}
+	const int32 Next = (CurrentSlotIndex == INDEX_NONE) ? 0 : ((CurrentSlotIndex + 1) % WeaponDefinitions.Num());
+	EquipSlot(Next);
+}
+
+void UBVWeaponComponent::FinishEquip()
+{
+	if (WeaponState == EBVWeaponState::Equipping)
+	{
+		SetWeaponState(bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle);
+	}
+}
+
+void UBVWeaponComponent::SetAimingInput(bool bNewAiming)
+{
+	bAimingInput = bNewAiming;
+	if (WeaponState == EBVWeaponState::Idle && bNewAiming)
+	{
+		SetWeaponState(EBVWeaponState::Aiming);
+	}
+	else if (WeaponState == EBVWeaponState::Aiming && !bNewAiming)
+	{
+		SetWeaponState(EBVWeaponState::Idle);
+	}
+	// Camera ADS is driven by the camera component reading its own aiming flag;
+	// the player character mirrors this input there.
+}
+
+bool UBVWeaponComponent::CanFireInCurrentState() const
+{
+	return WeaponState == EBVWeaponState::Idle
+		|| WeaponState == EBVWeaponState::Aiming
+		|| WeaponState == EBVWeaponState::Firing;
+}
+
+void UBVWeaponComponent::OnTriggerPressed()
+{
+	bTriggerHeld = true;
+	if (!HasCurrentWeapon() || !CanFireInCurrentState())
+	{
+		return;
+	}
+	const EBVFireMode Mode = GetCurrentFireMode();
+	if (Mode == EBVFireMode::Safe)
+	{
+		return;
+	}
+	// PlayerPawn camera direction is resolved inside ExecuteFire via the camera.
+	FVector Origin = FVector::ZeroVector;
+	FVector Direction = FVector::ForwardVector;
+	if (UCameraComponent* Camera = GetOwner() ? GetOwner()->FindComponentByClass<UCameraComponent>() : nullptr)
+	{
+		Origin = Camera->GetComponentLocation();
+		Direction = Camera->GetComponentRotation().Vector();
+	}
+	else if (AActor* Owner = GetOwner())
+	{
+		Origin = Owner->GetActorLocation() + FVector(0.0, 0.0, 70.0);
+		Direction = Owner->GetActorForwardVector();
+	}
+	ExecuteFire(Origin, Direction);
+}
+
+void UBVWeaponComponent::OnTriggerReleased()
+{
+	bTriggerHeld = false;
+}
+
+EBVSurfaceType UBVWeaponComponent::ResolveSurfaceType(const FHitResult& Hit) const
+{
+	if (!Hit.GetComponent())
+	{
+		return EBVSurfaceType::Unknown;
+	}
+	struct FTagSurface { const TCHAR* Tag; EBVSurfaceType Surface; };
+	static const FTagSurface TagMap[] = {
+		{ TEXT("BV_Surface_Glass"), EBVSurfaceType::Glass },
+		{ TEXT("BV_Surface_Wood"), EBVSurfaceType::Wood },
+		{ TEXT("BV_Surface_Metal"), EBVSurfaceType::Metal },
+		{ TEXT("BV_Surface_Concrete"), EBVSurfaceType::Concrete },
+		{ TEXT("BV_Surface_Stone"), EBVSurfaceType::Stone },
+		{ TEXT("BV_Surface_Dirt"), EBVSurfaceType::Dirt },
+		{ TEXT("BV_Surface_Ceramic"), EBVSurfaceType::Ceramic },
+		{ TEXT("BV_Surface_Fabric"), EBVSurfaceType::Fabric },
+		{ TEXT("BV_Surface_Plastic"), EBVSurfaceType::Plastic },
+		{ TEXT("BV_Surface_Water"), EBVSurfaceType::Water }
+	};
+	for (const FTagSurface& Entry : TagMap)
+	{
+		if (Hit.GetComponent()->ComponentHasTag(FName(Entry.Tag)))
+		{
+			return Entry.Surface;
+		}
+	}
+	return EBVSurfaceType::Unknown;
+}
+
+float UBVWeaponComponent::GetCurrentSpreadDegrees() const
+{
+	if (!CurrentDefinition.IsValid())
+	{
+		return 5.0f;
+	}
+	float Spread = CurrentDefinition->BaseSpreadDegrees;
+	if (bAimingInput)
+	{
+		Spread *= CurrentDefinition->AimSpreadMultiplier;
+	}
+
+	AActor* Owner = GetOwner();
+	if (Owner)
+	{
+		const float Speed = Owner->GetVelocity().Size2D();
+		if (Speed > 30.0f)
+		{
+			const float MoveFactor = FMath::Clamp(Speed / 400.0f, 0.0f, 1.0f);
+			Spread *= FMath::Lerp(1.0f, CurrentDefinition->MoveSpreadMultiplier, MoveFactor);
+		}
+		if (const UBVMovementComponent* Movement = Cast<UBVMovementComponent>(Owner->FindComponentByClass<UCharacterMovementComponent>()))
+		{
+			const EBVGait Gait = Movement->GetCurrentGait();
+			if (Gait == EBVGait::Crouch || Gait == EBVGait::Prone)
+			{
+				Spread *= 0.7f;
+			}
+			else if (Gait == EBVGait::Sprint)
+			{
+				Spread *= 1.8f;
+			}
+		}
+		if (const UBVCharacterConditionComponent* Condition = Owner->FindComponentByClass<UBVCharacterConditionComponent>())
+		{
+			if (Condition->IsExhausted())
+			{
+				Spread *= 1.5f;
+			}
+		}
+		if (const UBVLocalizedDamageComponent* Damage = Owner->FindComponentByClass<UBVLocalizedDamageComponent>())
+		{
+			if (!Damage->HasReliableGrip(false))
+			{
+				Spread *= 2.0f;
+			}
+		}
+	}
+	return FMath::Max(0.05f, Spread);
+}
+
+bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseDirection)
+{
+	UBVWeaponDefinition* Definition = CurrentDefinition.Get();
+	FBVWeaponInstanceState* Instance = GetCurrentInstance();
+	if (!Definition || !Instance || !CanFireInCurrentState())
+	{
+		return false;
+	}
+	if (GetCurrentFireMode() == EBVFireMode::Safe)
+	{
+		return false;
+	}
+
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return false;
+	}
+	if (const UBVLocalizedDamageComponent* Damage = Owner->FindComponentByClass<UBVLocalizedDamageComponent>())
+	{
+		if (!Damage->CanUseArm(false))
+		{
+			UE_LOG(LogBVWeapons, Log, TEXT("BV fire refused: right arm function lost on %s."), *Owner->GetName());
+			return false;
+		}
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	const float Now = World->GetTimeSeconds();
+	if (Now < NextFireWorldTime)
+	{
+		return false;
+	}
+
+	const EBVWeaponState PreviousState = WeaponState;
+
+	// Dry fire: explicit sound slot, no negative ammo, no state corruption.
+	if (Instance->MagazineAmmo <= 0)
+	{
+		if (USoundBase* DrySound = Definition->DryFireSound.LoadSynchronous())
+		{
+			const FVector SoundLocation = CurrentWeaponActor.IsValid() ? CurrentWeaponActor->GetMuzzleWorldLocation() : Origin;
+			UGameplayStatics::PlaySoundAtLocation(this, DrySound, SoundLocation);
+		}
+		SetWeaponState(EBVWeaponState::Blocked);
+		World->GetTimerManager().ClearTimer(BlockedStateTimerHandle);
+		World->GetTimerManager().SetTimer(BlockedStateTimerHandle, this, &UBVWeaponComponent::FinishBlocked, 0.18f, false);
+		return false;
+	}
+
+	NextFireWorldTime = Now + Definition->GetFireIntervalSeconds();
+
+	const float SpreadRad = FMath::DegreesToRadians(GetCurrentSpreadDegrees());
+	FRandomStream SpreadStream(FMath::RandRange(0, MAX_int32) + ++FireEventCounter);
+	const FVector FireDirection = SpreadStream.VRandCone(BaseDirection.GetSafeNormal(), SpreadRad);
+
+	const bool bTraceConsumedAmmo = PerformTraceFire(Origin, FireDirection);
+	if (bTraceConsumedAmmo)
+	{
+		Instance->MagazineAmmo = FMath::Max(0, Instance->MagazineAmmo - 1);
+		BroadcastAmmo();
+
+		const FVector MuzzleLocation = CurrentWeaponActor.IsValid() ? CurrentWeaponActor->GetMuzzleWorldLocation() : Origin;
+		if (USoundBase* FireSound = Definition->FireSound.LoadSynchronous())
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, FireSound, MuzzleLocation, FRotator::ZeroRotator, 1.0f, FMath::RandRange(0.95f, 1.05f));
+		}
+		OnWeaponFiredNative.Broadcast(Definition->WeaponId, MuzzleLocation);
+		ApplyRecoil();
+	}
+
+	// PerformTraceFire may have entered the Blocked state (close geometry):
+	// keep it until FinishBlocked runs instead of overwriting it here.
+	if (WeaponState == EBVWeaponState::Blocked)
+	{
+		return bTraceConsumedAmmo;
+	}
+
+	SetWeaponState(PreviousState == EBVWeaponState::Firing ? PreviousState : (bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle));
+	return bTraceConsumedAmmo;
+}
+
+bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& Direction)
+{
+	UWorld* World = GetWorld();
+	AActor* Owner = GetOwner();
+	if (!World || !Owner || !CurrentDefinition.IsValid())
+	{
+		return false;
+	}
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BVWeaponFire), false);
+	Params.AddIgnoredActor(Owner);
+	if (CurrentWeaponActor.IsValid())
+	{
+		Params.AddIgnoredActor(CurrentWeaponActor.Get());
+	}
+
+	const FVector Start = Origin + Direction * 5.0f;
+	const FVector End = Origin + Direction * 12000.0f;
+	FHitResult Hit;
+	const bool bHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params);
+
+	if (!bHit)
+	{
+		return true; // Round spent into the air; ammo is consumed by the caller.
+	}
+
+	AActor* HitActor = Hit.GetActor();
+	const bool bIsDamageable = HitActor && HitActor->GetClass()->ImplementsInterface(UBVDamageableInterface::StaticClass());
+	const float Distance = (Hit.ImpactPoint - Origin).Size();
+
+	// A wall between camera and weapon must block the shot: no free kills through walls.
+	if (Distance < 30.0f && !bIsDamageable)
+	{
+		UE_LOG(LogBVWeapons, Verbose, TEXT("BV shot blocked by close geometry at %.1f cm."), Distance);
+		SetWeaponState(EBVWeaponState::Blocked);
+		if (UWorld* W = GetWorld())
+		{
+			W->GetTimerManager().ClearTimer(BlockedStateTimerHandle);
+			W->GetTimerManager().SetTimer(BlockedStateTimerHandle, this, &UBVWeaponComponent::FinishBlocked, 0.18f, false);
+		}
+		return false;
+	}
+
+	const EBVSurfaceType Surface = ResolveSurfaceType(Hit);
+
+	if (bIsDamageable)
+	{
+		FBVHitInfo HitInfo;
+		HitInfo.SourceActor = Owner;
+		HitInfo.HitComponent = Hit.GetComponent();
+		HitInfo.BoneName = Hit.BoneName;
+		HitInfo.Region = EBVBodyRegion::Unknown; // Resolved by the victim's region profile.
+		HitInfo.HitLocation = Hit.ImpactPoint;
+		HitInfo.HitDirection = Direction;
+		HitInfo.SurfaceNormal = Hit.ImpactNormal;
+		HitInfo.Category = EBVHitCategory::Ballistic;
+		HitInfo.Intensity = CurrentDefinition->NormalizedDamageIntensity;
+		HitInfo.ReactionProfile = EBVRealismProfile::Tactical;
+		if (const UBVLocalizedDamageComponent* VictimDamage = HitActor->FindComponentByClass<UBVLocalizedDamageComponent>())
+		{
+			HitInfo.ReactionProfile = VictimDamage->RealismProfile;
+		}
+		HitInfo.EventId = FireEventCounter;
+		HitInfo.WeaponId = CurrentDefinition->WeaponId;
+		HitInfo.SurfaceType = Surface;
+		IBVDamageableInterface::Execute_ApplyBVHit(HitActor, HitInfo);
+	}
+	else
+	{
+		OnSurfaceImpact.Broadcast(Hit.ImpactPoint, Hit.ImpactNormal, Surface);
+		if (USoundBase* ImpactSound = CurrentDefinition->ImpactSound.LoadSynchronous())
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, ImpactSound, Hit.ImpactPoint);
+		}
+		if (Hit.GetComponent() && Hit.GetComponent()->IsSimulatingPhysics())
+		{
+			Hit.GetComponent()->AddImpulseAtLocation(
+				Direction.GetClampedToMaxSize(1.0f) * CurrentDefinition->ImpactImpulseStrength,
+				Hit.ImpactPoint,
+				NAME_None,
+				false);
+		}
+	}
+	return true;
+}
+
+void UBVWeaponComponent::FinishBlocked()
+{
+	if (WeaponState == EBVWeaponState::Blocked)
+	{
+		SetWeaponState(bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle);
+	}
+}
+
+bool UBVWeaponComponent::StartReload()
+{
+	UBVWeaponDefinition* Definition = CurrentDefinition.Get();
+	FBVWeaponInstanceState* Instance = GetCurrentInstance();
+	if (!Definition || !Instance)
+	{
+		return false;
+	}
+	if (WeaponState == EBVWeaponState::Reloading || WeaponState == EBVWeaponState::Equipping || WeaponState == EBVWeaponState::Switching)
+	{
+		return false;
+	}
+	if (Instance->MagazineAmmo >= Definition->MagazineSize || GetReserveAmmo() <= 0)
+	{
+		return false;
+	}
+
+	ClearActionTimers();
+	SetWeaponState(EBVWeaponState::Reloading);
+
+	if (USoundBase* ReloadSound = Definition->ReloadSound.LoadSynchronous())
+	{
+		const FVector SoundLocation = CurrentWeaponActor.IsValid() ? CurrentWeaponActor->GetMuzzleWorldLocation() : GetOwner()->GetActorLocation();
+		UGameplayStatics::PlaySoundAtLocation(this, ReloadSound, SoundLocation);
+	}
+
+	const float Duration = (Instance->MagazineAmmo <= 0) ? Definition->EmptyReloadDurationSeconds : Definition->ReloadDurationSeconds;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(ReloadTimerHandle, this, &UBVWeaponComponent::FinishReload, FMath::Max(0.05f, Duration), false);
+	}
+	return true;
+}
+
+void UBVWeaponComponent::FinishReload()
+{
+	UBVWeaponDefinition* Definition = CurrentDefinition.Get();
+	FBVWeaponInstanceState* Instance = GetCurrentInstance();
+	if (Definition && Instance)
+	{
+		const int32 Needed = FMath::Max(0, Definition->MagazineSize - Instance->MagazineAmmo);
+		const int32 Reserve = GetReserveAmmo();
+		const int32 Transfer = FMath::Min(Needed, Reserve);
+		if (Transfer > 0)
+		{
+			Instance->MagazineAmmo += Transfer;
+			if (UBVInventoryComponent* Inventory = GetInventory())
+			{
+				Inventory->SetItemCount(Definition->WeaponId, Reserve - Transfer);
+			}
+		}
+	}
+	SetWeaponState(bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle);
+	BroadcastAmmo();
+}
+
+void UBVWeaponComponent::InspectWeapon()
+{
+	if (!HasCurrentWeapon() || WeaponState == EBVWeaponState::Reloading || WeaponState == EBVWeaponState::Equipping)
+	{
+		return;
+	}
+	ClearActionTimers();
+	SetWeaponState(EBVWeaponState::Inspecting);
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(InspectTimerHandle, this, &UBVWeaponComponent::FinishInspect, 1.4f, false);
+	}
+}
+
+void UBVWeaponComponent::FinishInspect()
+{
+	if (WeaponState == EBVWeaponState::Inspecting)
+	{
+		SetWeaponState(bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle);
+	}
+}
+
+void UBVWeaponComponent::CycleFireMode()
+{
+	UBVWeaponDefinition* Definition = CurrentDefinition.Get();
+	FBVWeaponInstanceState* Instance = GetCurrentInstance();
+	if (!Definition || !Instance)
+	{
+		return;
+	}
+	TArray<EBVFireMode> Modes;
+	Modes.Add(EBVFireMode::Safe);
+	if (Definition->bSupportsSemi)
+	{
+		Modes.Add(EBVFireMode::SemiAuto);
+	}
+	if (Definition->bSupportsAuto)
+	{
+		Modes.Add(EBVFireMode::FullAuto);
+	}
+	const int32 CurrentIndex = Modes.IndexOfByKey(Instance->CurrentFireMode);
+	const int32 NextIndex = (CurrentIndex == INDEX_NONE) ? 0 : ((CurrentIndex + 1) % Modes.Num());
+	Instance->CurrentFireMode = Modes[NextIndex];
+	OnFireModeChanged.Broadcast(Instance->CurrentFireMode);
+}
+
+EBVFireMode UBVWeaponComponent::GetCurrentFireMode() const
+{
+	const FBVWeaponInstanceState* Instance = GetCurrentInstance();
+	return Instance ? Instance->CurrentFireMode : EBVFireMode::SemiAuto;
+}
+
+void UBVWeaponComponent::ToggleFlashlight()
+{
+	FBVWeaponInstanceState* Instance = GetCurrentInstance();
+	if (!Instance || !CurrentWeaponActor.IsValid())
+	{
+		return;
+	}
+	Instance->bFlashlightOn = !Instance->bFlashlightOn;
+	CurrentWeaponActor->SetFlashlightEnabled(Instance->bFlashlightOn);
+}
+
+void UBVWeaponComponent::DropCurrentWeapon(bool bSimulateDrop)
+{
+	ClearActionTimers();
+	bTriggerHeld = false;
+
+	const FName DroppedId = GetCurrentWeaponId();
+	if (CurrentWeaponActor.IsValid())
+	{
+		if (bSimulateDrop)
+		{
+			CurrentWeaponActor->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+			CurrentWeaponActor->SetDroppedPhysicsEnabled(true);
+			CurrentWeaponActor->SetOwner(nullptr);
+		}
+		else
+		{
+			CurrentWeaponActor->Destroy();
+		}
+		CurrentWeaponActor = nullptr;
+	}
+
+	CurrentSlotIndex = INDEX_NONE;
+	CurrentDefinition = nullptr;
+	SetWeaponState(EBVWeaponState::Unequipped);
+	OnWeaponDroppedNative.Broadcast(DroppedId);
+	BroadcastAmmo();
+}
+
+bool UBVWeaponComponent::FireAtPoint(const FVector& TargetPoint)
+{
+	if (!HasCurrentWeapon())
+	{
+		if (!EquipSlot(FMath::Clamp(StartingSlotIndex, 0, WeaponDefinitions.Num() - 1)))
+		{
+			return false;
+		}
+	}
+	if (!CanFireInCurrentState() || GetCurrentFireMode() == EBVFireMode::Safe)
+	{
+		return false;
+	}
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return false;
+	}
+	const FVector Origin = Owner->GetActorLocation() + FVector(0.0, 0.0, 70.0);
+	const FVector Direction = (TargetPoint - Origin).GetSafeNormal();
+	if (Direction.IsNearlyZero())
+	{
+		return false;
+	}
+	const bool bPreviousAiming = bAimingInput;
+	bAimingInput = true;
+	const bool bFired = ExecuteFire(Origin, Direction);
+	bAimingInput = bPreviousAiming;
+	return bFired;
+}
+
+int32 UBVWeaponComponent::GetMagazineAmmo() const
+{
+	const FBVWeaponInstanceState* Instance = GetCurrentInstance();
+	return Instance ? FMath::Max(0, Instance->MagazineAmmo) : 0;
+}
+
+int32 UBVWeaponComponent::GetReserveAmmo() const
+{
+	if (!CurrentDefinition.IsValid())
+	{
+		return 0;
+	}
+	UBVInventoryComponent* Inventory = GetInventory();
+	return Inventory ? Inventory->GetItemCount(CurrentDefinition->WeaponId) : 0;
+}
+
+FName UBVWeaponComponent::GetCurrentWeaponId() const
+{
+	return CurrentDefinition.IsValid() ? CurrentDefinition->WeaponId : NAME_None;
+}
+
+void UBVWeaponComponent::BroadcastAmmo()
+{
+	OnAmmoChanged.Broadcast(GetMagazineAmmo(), GetReserveAmmo());
+}
+
+void UBVWeaponComponent::ApplyRecoil()
+{
+	if (!CurrentDefinition.IsValid())
+	{
+		return;
+	}
+	RecoilVelocity.X -= CurrentDefinition->VisualRecoilBackCentimeters * 14.0f;
+	RecoilOffset.X -= CurrentDefinition->VisualRecoilBackCentimeters * 0.35f;
+}
+
+void UBVWeaponComponent::UpdateViewmodelTransform(float DeltaTime)
+{
+	if (!bAttachedToCamera || !CurrentWeaponActor.IsValid() || !CurrentDefinition.IsValid())
+	{
+		return;
+	}
+
+	// Recoil spring (visual only).
+	RecoilVelocity += (-RecoilOffset * 140.0f - RecoilVelocity * 16.0f) * DeltaTime;
+	RecoilOffset += RecoilVelocity * DeltaTime;
+	RecoilOffset = RecoilOffset.GetClampedToMaxSize(6.0f);
+
+	// Look-delta sway (visual only).
+	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (OwnerPawn && OwnerPawn->GetController())
+	{
+		const FRotator ControlRotation = OwnerPawn->GetController()->GetControlRotation();
+		if (bHasLastControlRotation)
+		{
+			const float YawDelta = FMath::FindDeltaAngle(LastControlRotation.Yaw, ControlRotation.Yaw);
+			const float PitchDelta = FMath::FindDeltaAngle(LastControlRotation.Pitch, ControlRotation.Pitch);
+			const FVector SwayTarget(
+				0.0f,
+				FMath::Clamp(-YawDelta * 0.06f, -2.0f, 2.0f),
+				FMath::Clamp(PitchDelta * 0.06f, -2.0f, 2.0f));
+			SwayOffset = FMath::VInterpTo(SwayOffset, SwayTarget, DeltaTime, 10.0f);
+		}
+		LastControlRotation = ControlRotation;
+		bHasLastControlRotation = true;
+	}
+	SwayOffset = FMath::VInterpTo(SwayOffset, FVector::ZeroVector, DeltaTime, 6.0f);
+
+	UBVWeaponDefinition* Definition = CurrentDefinition.Get();
+	CurrentWeaponActor->SetActorRelativeLocation(Definition->ViewmodelLocation + RecoilOffset + SwayOffset);
+	CurrentWeaponActor->SetActorRelativeRotation(Definition->ViewmodelRotation + FRotator(SwayOffset.Z * 1.5f, SwayOffset.Y * 1.5f, 0.0f));
+}
+
+void UBVWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	UpdateViewmodelTransform(DeltaTime);
+
+	if (bTriggerHeld && GetCurrentFireMode() == EBVFireMode::FullAuto && CanFireInCurrentState())
+	{
+		UWorld* World = GetWorld();
+		if (World && World->GetTimeSeconds() >= NextFireWorldTime)
+		{
+			FVector Origin = FVector::ZeroVector;
+			FVector Direction = FVector::ForwardVector;
+			if (UCameraComponent* Camera = GetOwner() ? GetOwner()->FindComponentByClass<UCameraComponent>() : nullptr)
+			{
+				Origin = Camera->GetComponentLocation();
+				Direction = Camera->GetComponentRotation().Vector();
+			}
+			else if (AActor* Owner = GetOwner())
+			{
+				Origin = Owner->GetActorLocation() + FVector(0.0, 0.0, 70.0);
+				const APawn* OwnerPawn = Cast<APawn>(Owner);
+				Direction = OwnerPawn ? OwnerPawn->GetActorForwardVector() : FVector::ForwardVector;
+			}
+			ExecuteFire(Origin, Direction);
+		}
+	}
+}

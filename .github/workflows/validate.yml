@@ -1,0 +1,32 @@
+name: BLACK VEIL static validation
+
+# IMPORTANT: this workflow does NOT compile Unreal Engine.
+# It only validates project structure and text artifacts on a free Linux
+# runner. The real UE build happens on the owner's Windows PC
+# (Tools/Build/BuildEditor.ps1). See Documentation/ENVIRONMENT_REPORT.md.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate project structure
+        run: python3 Tools/Validation/validate_project.py
+
+      - name: Check for unresolved merge conflicts
+        run: |
+          if grep -R -E "^(<<<<<<<|=======|>>>>>>>)" --exclude-dir=.git .; then
+            echo "Unresolved merge conflict markers found"
+            exit 1
+          fi
+          echo "No merge conflict markers"
