@@ -80,15 +80,99 @@ function Format-BVProcessArgument {
     if ($null -eq $Argument) { return '""' }
     if ($Argument -eq "") { return '""' }
     if ($Argument -match '[\s"]') {
-        return '"' + ($Argument -replace '"', '\"') + '"'
+        $escaped = $Argument -replace '"', '\"'
+        $trailing = 0
+        for ($i = $escaped.Length - 1; $i -ge 0 -and $escaped[$i] -eq '\'; $i--) { $trailing++ }
+        if ($trailing -gt 0) { $escaped += ('\' * $trailing) }
+        return '"' + $escaped + '"'
     }
     return $Argument
 }
 
+function Read-BVNewTailLines {
+    <# Reads only bytes appended since last call (UTF-8, partial-line safe).
+       Returns complete new lines, optionally filtered. Internal helper. #>
+    param(
+        [string]$Path,
+        [ref]$Offset,
+        [ref]$Buffer,
+        [string]$IncludeRegex = ""
+    )
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @() }
+    $stream = $null
+    try {
+        $stream = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open,
+            [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        if ($stream.Length -lt $Offset.Value) { $Offset.Value = 0; $Buffer.Value = "" }
+        $stream.Position = $Offset.Value
+        $remaining = [int]($stream.Length - $Offset.Value)
+        if ($remaining -le 0) { return @() }
+        $bytes = New-Object byte[] $remaining
+        $readTotal = 0
+        while ($readTotal -lt $remaining) {
+            $readNow = $stream.Read($bytes, $readTotal, $remaining - $readTotal)
+            if ($readNow -le 0) { break }
+            $readTotal += $readNow
+        }
+        $Offset.Value = $stream.Position
+        if ($readTotal -le 0) { return @() }
+        if ($readTotal -lt $bytes.Length) { $bytes = [byte[]]($bytes[0..($readTotal - 1)]) }
+        $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+        $combined = $Buffer.Value + $text
+        $parts = $combined -split "`n"
+        if ($parts.Count -le 1) { $Buffer.Value = $combined; return @() }
+        $Buffer.Value = [string]$parts[$parts.Count - 1]
+        $lines = @()
+        for ($i = 0; $i -lt $parts.Count - 1; $i++) { $lines += ([string]$parts[$i]).TrimEnd("`r") }
+        if ($IncludeRegex) { $lines = @($lines | Where-Object { $_ -match $IncludeRegex }) }
+        return $lines
+    } catch {
+        return @()
+    } finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+    }
+}
+
+function Show-BVTailRecords {
+    param($Records)
+    foreach ($rec in @($Records)) {
+        $off = [long]$rec.Offset
+        $buf = [string]$rec.Buffer
+        $newLines = @(Read-BVNewTailLines -Path $rec.Path -Offset ([ref]$off) -Buffer ([ref]$buf) -IncludeRegex $rec.Regex)
+        $rec.Offset = $off
+        $rec.Buffer = $buf
+        foreach ($line in $newLines) {
+            if ($rec.Prefix) { Write-Host ($rec.Prefix + $line) -ForegroundColor DarkGray }
+            else { Write-Host $line -ForegroundColor DarkGray }
+        }
+    }
+}
+
+function Test-BVProcessSucceeded {
+    param($Result)
+    if ($null -eq $Result) { return $false }
+    return ([bool]$Result.Started -and [bool]$Result.Completed -and [bool]$Result.ExitCodeAvailable -and
+            $null -ne $Result.ExitCode -and [int]$Result.ExitCode -eq 0 -and -not [bool]$Result.TimedOut)
+}
+
+function Format-BVProcessOutcome {
+    param($Result)
+    if ($null -eq $Result) { return "NativeExitCode=UNAVAILABLE ExecutionStatus=ProcessStartFailed" }
+    $codeText = "UNAVAILABLE"
+    if ($Result.ExitCodeAvailable -and $null -ne $Result.ExitCode) { $codeText = [string]$Result.ExitCode }
+    return "NativeExitCode=$codeText ExecutionStatus=$($Result.ExecutionStatus)"
+}
+
 function Invoke-BVExternalProcess {
-    <# Runs a process with SEPARATE stdout/stderr files (never two writers on
-       one file) and prints a heartbeat while it runs. Returns the real exit
-       code. Stdout/stderr paths are also exposed in $global:BVLast* vars. #>
+    <# Robust external-process executor for Windows PowerShell 5.1.
+       Uses System.Diagnostics.Process directly (retains the process handle,
+       so ExitCode is readable after WaitForExit for fast-exiting children;
+       Start-Process -PassThru loses it and produced the old false -1).
+       stdout/stderr are copied concurrently to separate files (no deadlock),
+       optionally tailed live to the console (filtered), with heartbeat and
+       optional timeout. Returns ONE structured PSCustomObject and nothing
+       else on the pipeline. ExitCode is $null when truly unavailable -
+       never invented. #>
     param(
         [string]$FilePath,
         [string[]]$Arguments = @(),
@@ -96,47 +180,167 @@ function Invoke-BVExternalProcess {
         [string]$StderrLogFile = "",
         [string]$Label = "",
         [string]$WorkingDirectory = "",
-        [int]$HeartbeatSeconds = 15
+        [int]$HeartbeatSeconds = 15,
+        [int]$TimeoutSeconds = 0,
+        [switch]$NoTail,
+        [switch]$Quiet,
+        [string]$RawArguments = "",
+        [string]$TailIncludeRegex = "",
+        [string[]]$ExtraTailFiles = @()
     )
-    if (-not $FilePath) { throw "Invoke-BVExternalProcess: FilePath vacio" }
-    if (-not $StdoutLogFile) { $StdoutLogFile = [System.IO.Path]::GetTempFileName() }
-    if (-not $StderrLogFile) { $StderrLogFile = [System.IO.Path]::GetTempFileName() }
-    foreach ($logPath in @($StdoutLogFile, $StderrLogFile)) {
-        $parent = Split-Path $logPath -Parent
-        if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    $result = [PSCustomObject][ordered]@{
+        Started = $false
+        Completed = $false
+        ExecutionStatus = "ProcessStartFailed"
+        ExitCodeAvailable = $false
+        ExitCode = $null
+        TimedOut = $false
+        DurationSeconds = 0.0
+        StdOutPath = $StdoutLogFile
+        StdErrPath = $StderrLogFile
+        Label = $Label
+        ErrorMessage = ""
     }
+    $errorParts = @()
+    if (-not $FilePath) {
+        $result.ErrorMessage = "FilePath vacio"
+        return $result
+    }
+    if (-not $StdoutLogFile) {
+        $StdoutLogFile = Join-Path ([System.IO.Path]::GetTempPath()) ("bv-out-{0}.log" -f [Guid]::NewGuid().ToString("N"))
+    }
+    if (-not $StderrLogFile) {
+        $StderrLogFile = Join-Path ([System.IO.Path]::GetTempPath()) ("bv-err-{0}.log" -f [Guid]::NewGuid().ToString("N"))
+    }
+    $result.StdOutPath = $StdoutLogFile
+    $result.StdErrPath = $StderrLogFile
     $global:BVLastStdoutLog = $StdoutLogFile
     $global:BVLastStderrLog = $StderrLogFile
-    $argString = (@($Arguments) | ForEach-Object { Format-BVProcessArgument -Argument ([string]$_) }) -join " "
-    if ($Label) { Write-Host "[BV] $Label" -ForegroundColor DarkCyan }
-    Write-Host "[BV]   stdout: $StdoutLogFile"
-    Write-Host "[BV]   stderr: $StderrLogFile"
-    $startParams = @{
-        FilePath = $FilePath
-        ArgumentList = $argString
-        RedirectStandardOutput = $StdoutLogFile
-        RedirectStandardError = $StderrLogFile
-        PassThru = $true
-    }
-    if ($WorkingDirectory) { $startParams.WorkingDirectory = $WorkingDirectory }
-    $proc = Start-Process @startParams
+
+    $fsOut = $null; $fsErr = $null; $proc = $null
+    $outTask = $null; $errTask = $null
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    $lastBeat = 0
-    while (-not $proc.HasExited) {
-        Start-Sleep -Seconds 2
-        $proc.Refresh()
-        $elapsed = [int]$watch.Elapsed.TotalSeconds
-        if ($HeartbeatSeconds -gt 0 -and ($elapsed - $lastBeat) -ge $HeartbeatSeconds) {
-            $lastBeat = $elapsed
-            Write-Host "[BV] ... $Label en curso (${elapsed}s, pid $($proc.Id))" -ForegroundColor DarkGray
+    try {
+        foreach ($logPath in @($StdoutLogFile, $StderrLogFile)) {
+            $parent = Split-Path $logPath -Parent
+            if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
         }
+        if ($Label) { Write-Host "[BV] $Label" -ForegroundColor DarkCyan }
+        if (-not $Quiet) {
+            Write-Host "[BV]   stdout: $StdoutLogFile"
+            Write-Host "[BV]   stderr: $StderrLogFile"
+        }
+
+        $fsOut = [System.IO.FileStream]::new($StdoutLogFile, [System.IO.FileMode]::Create,
+            [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
+        $fsErr = [System.IO.FileStream]::new($StderrLogFile, [System.IO.FileMode]::Create,
+            [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
+
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $FilePath
+        if ($RawArguments) {
+            $startInfo.Arguments = $RawArguments
+        } else {
+            $startInfo.Arguments = ((@($Arguments) | ForEach-Object { Format-BVProcessArgument -Argument ([string]$_) }) -join " ")
+        }
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        if ($WorkingDirectory) { $startInfo.WorkingDirectory = $WorkingDirectory }
+
+        $proc = New-Object System.Diagnostics.Process
+        $proc.StartInfo = $startInfo
+        $started = $proc.Start()
+        if (-not $started) { throw "Process.Start devolvio false para $FilePath" }
+        $result.Started = $true
+
+        $outTask = $proc.StandardOutput.BaseStream.CopyToAsync($fsOut)
+        $errTask = $proc.StandardError.BaseStream.CopyToAsync($fsErr)
+
+        $tailRegex = $TailIncludeRegex
+        if (-not $tailRegex) {
+            $tailRegex = "(?i)(\[BV|BLACK VEIL|\[\d{2}/\d{2}\]|INICIO|FIN |FASE FALLIDA|Resumen:|RESULTADO|TESTS=|PASSED=|FAILED=|RESULT=|Diagnostico|Fase fallida|Siguiente comando|error C\d+|fatal error|LNK\d+|Traceback|RuntimeError)"
+        }
+        $tailRecords = @()
+        if (-not $NoTail) {
+            $tailRecords += [PSCustomObject]@{ Path = $StdoutLogFile; Offset = [long]0; Buffer = ""; Regex = $tailRegex; Prefix = "" }
+            $tailRecords += [PSCustomObject]@{ Path = $StderrLogFile; Offset = [long]0; Buffer = ""; Regex = ""; Prefix = "[stderr] " }
+            foreach ($extra in @($ExtraTailFiles)) {
+                if ($extra) { $tailRecords += [PSCustomObject]@{ Path = $extra; Offset = [long]0; Buffer = ""; Regex = $tailRegex; Prefix = "" } }
+            }
+        }
+
+        $exited = $false
+        $lastBeat = 0
+        while (-not $exited) {
+            $exited = $proc.WaitForExit(1000)
+            if (-not $NoTail -and $tailRecords.Count -gt 0) { Show-BVTailRecords -Records $tailRecords }
+            if ($exited) { break }
+            $elapsed = [int]$watch.Elapsed.TotalSeconds
+            if ($TimeoutSeconds -gt 0 -and $elapsed -ge $TimeoutSeconds) {
+                $result.TimedOut = $true
+                $errorParts += "timeout tras $TimeoutSeconds s"
+                try { $proc.Kill() } catch { $errorParts += "Kill: $($_.Exception.Message)" }
+                $null = $proc.WaitForExit(10000)
+                break
+            }
+            if ($HeartbeatSeconds -gt 0 -and ($elapsed - $lastBeat) -ge $HeartbeatSeconds) {
+                $lastBeat = $elapsed
+                $pidText = "?"
+                try { $pidText = [string]$proc.Id } catch { }
+                Write-Host "[BV] ... $Label en curso (${elapsed}s, pid $pidText)" -ForegroundColor DarkGray
+            }
+        }
+        $watch.Stop()
+        $result.DurationSeconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+        $result.Completed = $exited -and -not $result.TimedOut
+
+        try {
+            $exitCodeValue = $proc.ExitCode
+            if ($null -ne $exitCodeValue) {
+                $result.ExitCode = [int]$exitCodeValue
+                $result.ExitCodeAvailable = $true
+            }
+        } catch {
+            $errorParts += "ExitCode no disponible: $($_.Exception.Message)"
+        }
+
+        if ($result.TimedOut) {
+            $result.ExecutionStatus = "ProcessTimedOut"
+        } elseif (-not $result.ExitCodeAvailable) {
+            $result.ExecutionStatus = "ProcessExitCodeUnavailable"
+        } else {
+            $result.ExecutionStatus = "ProcessCompleted"
+        }
+
+        foreach ($task in @($outTask, $errTask)) {
+            if ($null -ne $task) {
+                try { $null = $task.Wait(10000) }
+                catch { $errorParts += "Flush de log: $($_.Exception.Message)" }
+            }
+        }
+        if (-not $NoTail -and $tailRecords.Count -gt 0) { Show-BVTailRecords -Records $tailRecords }
+    } catch {
+        $errorParts += $_.Exception.Message
+        if (-not $result.Started) {
+            $result.ExecutionStatus = "ProcessStartFailed"
+        } elseif (-not $result.Completed -and -not $result.TimedOut) {
+            $result.ExecutionStatus = "ProcessExecutionFailed"
+        }
+        try { $watch.Stop() } catch { }
+        $result.DurationSeconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+    } finally {
+        if ($null -ne $fsOut) { try { $fsOut.Dispose() } catch { } }
+        if ($null -ne $fsErr) { try { $fsErr.Dispose() } catch { } }
+        if ($null -ne $proc) { try { $proc.Dispose() } catch { } }
     }
-    $proc.WaitForExit()
-    $watch.Stop()
-    $code = $proc.ExitCode
-    if ($null -eq $code) { $code = -1 }
-    if ($Label) { Write-Host "[BV] $Label terminado codigo $code en $([math]::Round($watch.Elapsed.TotalSeconds,1))s" }
-    return $code
+    if ($errorParts.Count -gt 0) { $result.ErrorMessage = ($errorParts -join "; ") }
+    $global:BVLastProcessResult = $result
+    if ($Label -and -not $Quiet) {
+        Write-Host "[BV] $Label terminado $(Format-BVProcessOutcome -Result $result) en $($result.DurationSeconds)s"
+    }
+    return $result
 }
 
 function Get-BVFileSha256 {
@@ -202,39 +406,52 @@ function Find-BVPython {
 }
 
 function Invoke-BVPythonScript {
+    <# Runs a Python script through the shared executor and returns its
+       single structured result object (never a bare/mixed exit code). #>
     param(
         [hashtable]$Python,
         [string[]]$Arguments,
         [string]$LogFile = "",
-        [string]$Label = ""
+        [string]$Label = "",
+        [int]$TimeoutSeconds = 0,
+        [switch]$NoTail
     )
+    if ($null -eq $Python -or -not $Python.Exe) {
+        return [PSCustomObject][ordered]@{
+            Started = $false; Completed = $false; ExecutionStatus = "ProcessStartFailed"
+            ExitCodeAvailable = $false; ExitCode = $null; TimedOut = $false
+            DurationSeconds = 0.0; StdOutPath = $LogFile; StdErrPath = ""
+            Label = $Label; ErrorMessage = "Python no encontrado (Find-BVPython sin resultado)"
+        }
+    }
     $allArgs = @()
     if ($Python.Prefix) { $allArgs += $Python.Prefix }
     $allArgs += $Arguments
     if (-not $LogFile) {
-        & $Python.Exe @allArgs
-        return $LASTEXITCODE
+        $LogFile = Join-Path ([System.IO.Path]::GetTempPath()) ("bv-python-{0}.log" -f [Guid]::NewGuid().ToString("N"))
     }
     $stem = Get-BVLogStem -LogFile $LogFile
     $stderrFile = $stem + ".stderr.log"
     $labelText = $Label
-    if (-not $labelText) { $labelText = "Python: $(Split-Path $Arguments[0] -Leaf)" }
-    $code = Invoke-BVExternalProcess -FilePath $Python.Exe -Arguments $allArgs `
-        -StdoutLogFile $LogFile -StderrLogFile $stderrFile -Label $labelText
-    return $code
+    if (-not $labelText -and $Arguments.Count -gt 0) { $labelText = "Python: $(Split-Path ([string]$Arguments[0]) -Leaf)" }
+    $result = Invoke-BVExternalProcess -FilePath ([string]$Python.Exe) -Arguments $allArgs `
+        -StdoutLogFile $LogFile -StderrLogFile $stderrFile -Label $labelText `
+        -TimeoutSeconds $TimeoutSeconds -NoTail:$NoTail
+    return $result
 }
 
 function Invoke-BVEditorPython {
-    <# Seamless three-stream editor run: PowerShell stdout -> $LogFile,
-       stderr -> <stem>.stderr.log, Unreal -abslog -> <stem>.abs.log.
-       Never two writers on the same file (that produced the old *_2.log).
-       Returns the real UnrealEditor-Cmd exit code. #>
+    <# Three-stream editor run: stdout -> $LogFile, stderr -> <stem>.stderr.log,
+       Unreal -abslog -> <stem>.abs.log (also tailed live, filtered).
+       Returns the single structured result object. #>
     param(
         [string]$EngineRoot,
         [string]$ProjectFile,
         [string]$ScriptPath,
         [string]$Mode,
-        [string]$LogFile
+        [string]$LogFile,
+        [int]$TimeoutSeconds = 0,
+        [switch]$NoTail
     )
     $editorCmd = Join-Path $EngineRoot "Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
     $stem = Get-BVLogStem -LogFile $LogFile
@@ -256,9 +473,10 @@ function Invoke-BVEditorPython {
     $label = "Editor Python $Mode $(Split-Path $ScriptPath -Leaf)"
     Write-Host "[BV] $label" -ForegroundColor DarkCyan
     Write-Host "[BV]   abslog: $absLogFile"
-    $code = Invoke-BVExternalProcess -FilePath $editorCmd -Arguments $arguments `
-        -StdoutLogFile $stdoutFile -StderrLogFile $stderrFile -Label $label
-    return $code
+    $result = Invoke-BVExternalProcess -FilePath $editorCmd -Arguments $arguments `
+        -StdoutLogFile $stdoutFile -StderrLogFile $stderrFile -Label $label `
+        -TimeoutSeconds $TimeoutSeconds -NoTail:$NoTail -ExtraTailFiles @($absLogFile)
+    return $result
 }
 
 function New-BVPhaseRecord {
@@ -268,6 +486,8 @@ function New-BVPhaseRecord {
         status = "pending"
         detail = ""
         duration_s = 0
+        native_exit_code = $null
+        execution_status = ""
     }
 }
 
@@ -279,12 +499,15 @@ function Invoke-BVPhase {
     )
     $shown = $Record.name
     if ($DisplayName) { $shown = $DisplayName }
-    Write-Host "[BV] INICIO $shown" -ForegroundColor Cyan
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        $detail = & $Body
+        $rawDetail = & $Body
         $Record.status = "ok"
-        if ($detail) { $Record.detail = [string]$detail }
+        if ($null -ne $rawDetail) {
+            $items = @($rawDetail)
+            $lastItem = $items[$items.Count - 1]
+            if ($lastItem -is [string]) { $Record.detail = $lastItem }
+        }
     } catch {
         $Record.status = "failed"
         $Record.detail = $_.Exception.Message
@@ -292,37 +515,141 @@ function Invoke-BVPhase {
     }
     $watch.Stop()
     $Record.duration_s = [math]::Round($watch.Elapsed.TotalSeconds, 1)
-    Write-Host "[BV] FIN $shown -> $($Record.status) ($($Record.duration_s)s)" -ForegroundColor DarkCyan
     return $Record
+}
+
+function Get-BVBackupBase {
+    param([string]$ProjectRoot)
+    if ($env:LOCALAPPDATA) { return (Join-Path $env:LOCALAPPDATA "BlackVeilBackups") }
+    return (Join-Path $ProjectRoot "Saved\BlackVeilBackups")
+}
+
+function Get-BVBackupFiles {
+    <# Current project files covered by a backup: Content\BlackVeil recursively,
+       Config recursively and BlackVeil.uproject. Returns relative paths with
+       forward-normalized separators as stored in the manifest. #>
+    param([string]$ProjectRoot)
+    $relativePaths = @()
+    foreach ($relative in @("Content\BlackVeil", "Config")) {
+        $source = Join-Path $ProjectRoot $relative
+        if (-not (Test-Path -LiteralPath $source -PathType Container)) { continue }
+        foreach ($file in (Get-ChildItem -LiteralPath $source -Recurse -File -ErrorAction SilentlyContinue)) {
+            $relativePaths += $file.FullName.Substring($ProjectRoot.Length).TrimStart("\")
+        }
+    }
+    $uprojectRel = "BlackVeil.uproject"
+    if (Test-Path -LiteralPath (Join-Path $ProjectRoot $uprojectRel) -PathType Leaf) {
+        $relativePaths += $uprojectRel
+    }
+    return $relativePaths
 }
 
 function Backup-BVContent {
     param([string]$ProjectRoot)
-    $backupBase = ""
-    if ($env:LOCALAPPDATA) { $backupBase = Join-Path $env:LOCALAPPDATA "BlackVeilBackups" }
-    else { $backupBase = Join-Path $ProjectRoot "Saved\BlackVeilBackups" }
+    $backupBase = Get-BVBackupBase -ProjectRoot $ProjectRoot
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
     $backupDir = Join-Path $backupBase $stamp
     New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
 
-    $targets = @("Content\BlackVeil", "Config")
     $manifestFiles = @()
-    foreach ($relative in $targets) {
+    foreach ($relative in (Get-BVBackupFiles -ProjectRoot $ProjectRoot)) {
         $source = Join-Path $ProjectRoot $relative
-        if (-not (Test-Path -LiteralPath $source)) { continue }
         $dest = Join-Path $backupDir $relative
-        Copy-Item -LiteralPath $source -Destination $dest -Recurse -Force
-        $files = Get-ChildItem -LiteralPath $dest -Recurse -File
-        foreach ($file in $files) {
-            $rel = $file.FullName.Substring($backupDir.Length + 1)
-            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
-            $manifestFiles += @{ path = $rel; sha256 = $hash; size = $file.Length }
+        $destDir = Split-Path $dest -Parent
+        if ($destDir) { New-Item -ItemType Directory -Force -Path $destDir | Out-Null }
+        $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
+        Copy-Item -LiteralPath $source -Destination $dest -Force
+        $destHash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($destHash -ne $sourceHash) {
+            throw "Copia de seguridad corrupta al copiar $relative (origen $sourceHash != copia $destHash); NO se certifica esta copia."
         }
+        $manifestFiles += @{ path = $relative; sha256 = $sourceHash; size = (Get-Item -LiteralPath $source).Length }
+    }
+    $manifest = @{
+        created = (Get-Date).ToString("o")
+        project = "BlackVeil.uproject"
+        project_version = (Get-BVProjectVersion -ProjectRoot $ProjectRoot)
+        git_commit = (Get-BVGitCommit -ProjectRoot $ProjectRoot)
+        files = $manifestFiles
     }
     $manifestPath = Join-Path $backupDir "backup_manifest.json"
-    @{ created = (Get-Date).ToString("o"); files = $manifestFiles } |
-        ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+    $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
     return $backupDir
+}
+
+function Test-BVBackupIntegrity {
+    <# Structure + hash verification of a backup directory. Returns
+       @{ ok; errors; file_count; manifest }. Legacy manifests without the
+       project/version fields are accepted structurally but flagged. #>
+    param([string]$BackupDir)
+    $errors = @()
+    $manifestPath = Join-Path $BackupDir "backup_manifest.json"
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        return @{ ok = $false; errors = @("sin backup_manifest.json"); file_count = 0; manifest = $null }
+    }
+    $manifest = $null
+    try { $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json }
+    catch { return @{ ok = $false; errors = @("manifest ilegible: $($_.Exception.Message)"); file_count = 0; manifest = $null } }
+    if ($manifest.project -and ([string]$manifest.project -ne "BlackVeil.uproject")) {
+        $errors += "manifest de otro proyecto: $($manifest.project)"
+    }
+    $entries = @($manifest.files)
+    if ($entries.Count -eq 0) { $errors += "manifest sin archivos" }
+    foreach ($entry in $entries) {
+        $backupFile = Join-Path $BackupDir ([string]$entry.path)
+        if (-not (Test-Path -LiteralPath $backupFile -PathType Leaf)) {
+            $errors += "falta en backup: $($entry.path)"
+            continue
+        }
+        $item = Get-Item -LiteralPath $backupFile
+        if ($item.Length -ne [long]$entry.size) {
+            $errors += "tamano distinto: $($entry.path) (backup $($item.Length) vs manifest $($entry.size))"
+            continue
+        }
+        $hash = (Get-FileHash -LiteralPath $backupFile -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -ne ([string]$entry.sha256).ToLowerInvariant()) {
+            $errors += "SHA256 distinto: $($entry.path)"
+        }
+    }
+    return @{ ok = ($errors.Count -eq 0); errors = $errors; file_count = $entries.Count; manifest = $manifest }
+}
+
+function Test-BVBackupCoversCurrent {
+    <# True only when the backup is intact AND every current project file
+       (Content\BlackVeil, Config, uproject) exists in the manifest with the
+       same SHA256. An old backup that predates new/changed content returns
+       false even if it was created "today". #>
+    param([string]$ProjectRoot, [string]$BackupDir)
+    $integrity = Test-BVBackupIntegrity -BackupDir $BackupDir
+    if (-not $integrity.ok) { return $false }
+    $manifestHashes = @{}
+    foreach ($entry in @($integrity.manifest.files)) {
+        $manifestHashes[[string]$entry.path] = ([string]$entry.sha256).ToLowerInvariant()
+    }
+    $current = @(Get-BVBackupFiles -ProjectRoot $ProjectRoot)
+    if ($current.Count -eq 0) { return $false }
+    foreach ($relative in $current) {
+        if (-not $manifestHashes.ContainsKey($relative)) { return $false }
+        $currentHash = (Get-BVFileSha256 -Path (Join-Path $ProjectRoot $relative))
+        if ($currentHash -ne $manifestHashes[$relative]) { return $false }
+    }
+    return $true
+}
+
+function Find-BVReusableBackup {
+    <# Newest intact backup (of the last 5) that still covers the current
+       project content exactly, or "" when none qualifies. #>
+    param([string]$ProjectRoot)
+    $backupBase = Get-BVBackupBase -ProjectRoot $ProjectRoot
+    if (-not (Test-Path -LiteralPath $backupBase -PathType Container)) { return "" }
+    $candidates = @(Get-ChildItem -LiteralPath $backupBase -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending | Select-Object -First 5)
+    foreach ($candidate in $candidates) {
+        if (Test-BVBackupCoversCurrent -ProjectRoot $ProjectRoot -BackupDir $candidate.FullName) {
+            return $candidate.FullName
+        }
+    }
+    return ""
 }
 
 function Restore-BVBackup {
@@ -334,7 +661,11 @@ function Restore-BVBackup {
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
         throw "No se encuentra backup_manifest.json en $BackupDir"
     }
-    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $integrity = Test-BVBackupIntegrity -BackupDir $BackupDir
+    if (-not $integrity.ok) {
+        throw "Backup no integro ($BackupDir): $($integrity.errors -join '; ')"
+    }
+    $manifest = $integrity.manifest
     $restored = 0
     $mismatches = 0
     foreach ($entry in $manifest.files) {
@@ -347,8 +678,8 @@ function Restore-BVBackup {
         $destDir = Split-Path $dest -Parent
         New-Item -ItemType Directory -Force -Path $destDir | Out-Null
         Copy-Item -LiteralPath $source -Destination $dest -Force
-        $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash
-        if ($hash -ne $entry.sha256) { $mismatches += 1 }
+        $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -ne ([string]$entry.sha256).ToLowerInvariant()) { $mismatches += 1 }
         $restored += 1
     }
     return @{ restored = $restored; mismatches = $mismatches }
@@ -429,19 +760,31 @@ function Get-BVGitCommit {
     param([string]$ProjectRoot)
     $git = Get-Command git -ErrorAction SilentlyContinue
     if (-not $git) { return "unknown (git no encontrado)" }
-    Push-Location $ProjectRoot
-    try {
-        $sha = & $git.Source rev-parse HEAD 2>$null
-        if ($LASTEXITCODE -eq 0 -and $sha) { return $sha.Trim() }
-    } catch { }
-    finally { Pop-Location }
+    $tmpOut = Join-Path ([System.IO.Path]::GetTempPath()) ("bv-git-{0}.log" -f [Guid]::NewGuid().ToString("N"))
+    $res = Invoke-BVExternalProcess -FilePath $git.Source `
+        -Arguments @("-C", $ProjectRoot, "rev-parse", "HEAD") `
+        -StdoutLogFile $tmpOut -StderrLogFile ($tmpOut + ".err") -NoTail -Quiet -HeartbeatSeconds 0
+    if ((Test-BVProcessSucceeded -Result $res) -and (Test-Path -LiteralPath $tmpOut -PathType Leaf)) {
+        $sha = (Get-Content -LiteralPath $tmpOut -Raw).Trim()
+        if ($sha) { return $sha }
+    }
     return "unknown"
+}
+
+function Get-BVProcessRunnerFingerprint {
+    <# SHA256 of this module file. Callers cache self-test results against
+       this fingerprint so any runner change invalidates the cache. #>
+    $modulePath = Join-Path $PSScriptRoot "BVVerticalSlice.Common.psm1"
+    return (Get-BVFileSha256 -Path $modulePath)
 }
 
 Export-ModuleMember -Function Get-BVProjectRoot, Get-BVEngineVersion, Find-BVEngineRoot, `
     Test-BVEditorRunning, Get-BVFreeGB, Get-BVAssetCacheDir, Get-BVLogStem, `
-    Format-BVProcessArgument, Invoke-BVExternalProcess, Get-BVFileSha256, `
+    Format-BVProcessArgument, Invoke-BVExternalProcess, Test-BVProcessSucceeded, `
+    Format-BVProcessOutcome, Read-BVNewTailLines, Get-BVFileSha256, `
     Get-BVFingerprint, Read-BVStageState, Save-BVStageState, Find-BVPython, `
     Invoke-BVPythonScript, Invoke-BVEditorPython, New-BVPhaseRecord, Invoke-BVPhase, `
-    Backup-BVContent, Restore-BVBackup, Get-BVShortReport, Write-BVReport, `
-    Get-BVProjectVersion, Get-BVGitCommit
+    Get-BVBackupBase, Backup-BVContent, Test-BVBackupIntegrity, `
+    Test-BVBackupCoversCurrent, Find-BVReusableBackup, Restore-BVBackup, `
+    Get-BVShortReport, Write-BVReport, Get-BVProjectVersion, Get-BVGitCommit, `
+    Get-BVProcessRunnerFingerprint
