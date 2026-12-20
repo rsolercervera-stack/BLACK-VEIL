@@ -470,7 +470,7 @@ void ABVPlayerController::RequestRestartCurrentLevel()
 void ABVPlayerController::RequestReturnToMainMenu()
 {
 	const FString CurrentLevel = UGameplayStatics::GetCurrentLevelName(this, true);
-	RequestTravelToMap(CurrentLevel, TEXT("CARGANDO MENÚ PRINCIPAL..."), true);
+	RequestTravelToMap(CurrentLevel, TEXT("CARGANDO MENU PRINCIPAL..."), true);
 }
 
 void ABVPlayerController::QuitToDesktop()

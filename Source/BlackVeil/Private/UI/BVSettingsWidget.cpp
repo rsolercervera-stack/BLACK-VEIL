@@ -104,7 +104,7 @@ namespace
 		case 0: return TEXT("BAJO");
 		case 1: return TEXT("MEDIO");
 		case 2: return TEXT("ALTO");
-		case 3: return TEXT("ÉPICO");
+		case 3: return TEXT("EPICO");
 		default: return TEXT("AUTO");
 		}
 	}
@@ -114,7 +114,7 @@ namespace
 		if (Option == TEXT("BAJO")) return 0;
 		if (Option == TEXT("MEDIO")) return 1;
 		if (Option == TEXT("ALTO")) return 2;
-		if (Option == TEXT("ÉPICO")) return 3;
+		if (Option == TEXT("EPICO")) return 3;
 		return -1;
 	}
 
@@ -122,7 +122,7 @@ namespace
 	{
 		TEXT("TEXTURAS"), TEXT("SOMBRAS"), TEXT("EFECTOS"), TEXT("POSTPROCESO"),
 		TEXT("DISTANCIA DE VISTA"), TEXT("ANTIALIASING"), TEXT("REFLEJOS"),
-		TEXT("ILUMINACIÓN GLOBAL"), TEXT("FOLLAJE")
+		TEXT("ILUMINACION GLOBAL"), TEXT("FOLLAJE")
 	};
 }
 
@@ -324,9 +324,9 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 	UCanvasPanel* Inner = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(TEXT("BVSettingsInner")));
 	PanelBorder->AddChild(Inner);
 
-	MakeLabel(Inner, TEXT("BVSettingsTitle"), TEXT("CONFIGURACIÓN"), 26, BvOffWhite, 36.0f, 16.0f, 420.0f, 34.0f);
+	MakeLabel(Inner, TEXT("BVSettingsTitle"), TEXT("CONFIGURACION"), 26, BvOffWhite, 36.0f, 16.0f, 420.0f, 34.0f);
 
-	GraphicsTabButton = MakeRowButton(Inner, TEXT("BVTabGraphics"), TEXT("GRÁFICOS"), 36.0f, 58.0f, 150.0f);
+	GraphicsTabButton = MakeRowButton(Inner, TEXT("BVTabGraphics"), TEXT("GRAFICOS"), 36.0f, 58.0f, 150.0f);
 	GraphicsTabButton->OnClicked.AddDynamic(this, &UBVSettingsWidget::OnGraphicsTabClicked);
 	GameplayTabButton = MakeRowButton(Inner, TEXT("BVTabGameplay"), TEXT("JUEGO"), 194.0f, 58.0f, 150.0f);
 	GameplayTabButton->OnClicked.AddDynamic(this, &UBVSettingsWidget::OnGameplayTabClicked);
@@ -350,7 +350,7 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 		UCanvasPanel* Page = GraphicsPage;
 		MakeLabel(Page, TEXT("BVPresetLabel"), TEXT("PREAJUSTE"), 15, BvOffWhite, 36.0f, 116.0f, 150.0f);
 
-		const TCHAR* PresetNames[5] = { TEXT("BAJO"), TEXT("MEDIO"), TEXT("ALTO"), TEXT("ÉPICO"), TEXT("PERSONALIZADO") };
+		const TCHAR* PresetNames[5] = { TEXT("BAJO"), TEXT("MEDIO"), TEXT("ALTO"), TEXT("EPICO"), TEXT("PERSONALIZADO") };
 		const float PresetWidths[5] = { 96.0f, 96.0f, 96.0f, 96.0f, 152.0f };
 		float PresetX = 196.0f;
 		for (int32 i = 0; i < 5; ++i)
@@ -368,7 +368,7 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 			PresetX += PresetWidths[i] + 8.0f;
 		}
 
-		MakeLabel(Page, TEXT("BVResolutionLabel"), TEXT("RESOLUCIÓN"), 15, BvOffWhite, 36.0f, 158.0f, 230.0f);
+		MakeLabel(Page, TEXT("BVResolutionLabel"), TEXT("RESOLUCION"), 15, BvOffWhite, 36.0f, 158.0f, 230.0f);
 		ResolutionCombo = MakeRowCombo(Page, TEXT("BVResolutionCombo"), 276.0f, 154.0f, 220.0f);
 		ResolutionCombo->OnSelectionChanged.AddUObject(this, &UBVSettingsWidget::OnResolutionComboChanged);
 		ResolutionOptions = { TEXT("1280x720"), TEXT("1600x900"), TEXT("1920x1080"), TEXT("2560x1440"), TEXT("3840x2160") };
@@ -384,10 +384,10 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 		WindowModeCombo->AddOption(TEXT("Sin bordes"));
 		WindowModeCombo->AddOption(TEXT("Ventana"));
 
-		VSyncCheck = MakeRowCheckBox(Page, TEXT("BVSyncCheck"), TEXT("Sincronización vertical (VSync)"), 276.0f, 224.0f, 320.0f);
+		VSyncCheck = MakeRowCheckBox(Page, TEXT("BVSyncCheck"), TEXT("Sincronizacion vertical (VSync)"), 276.0f, 224.0f, 320.0f);
 		VSyncCheck->OnCheckStateChanged.AddUObject(this, &UBVSettingsWidget::OnVSyncChanged);
 
-		MakeLabel(Page, TEXT("BVFpsLimitLabel"), TEXT("LÍMITE DE FPS"), 15, BvOffWhite, 36.0f, 262.0f, 230.0f);
+		MakeLabel(Page, TEXT("BVFpsLimitLabel"), TEXT("LIMITE DE FPS"), 15, BvOffWhite, 36.0f, 262.0f, 230.0f);
 		FpsLimitCombo = MakeRowCombo(Page, TEXT("BVFpsLimitCombo"), 276.0f, 258.0f, 180.0f);
 		FpsLimitCombo->OnSelectionChanged.AddUObject(this, &UBVSettingsWidget::OnFpsLimitComboChanged);
 		FpsLimitOptions = { TEXT("Ilimitado"), TEXT("30 FPS"), TEXT("60 FPS"), TEXT("120 FPS"), TEXT("144 FPS"), TEXT("240 FPS") };
@@ -397,12 +397,12 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 			FpsLimitCombo->AddOption(Option);
 		}
 
-		MakeLabel(Page, TEXT("BVResScaleLabel"), TEXT("ESCALA DE RESOLUCIÓN"), 15, BvOffWhite, 36.0f, 296.0f, 230.0f);
+		MakeLabel(Page, TEXT("BVResScaleLabel"), TEXT("ESCALA DE RESOLUCION"), 15, BvOffWhite, 36.0f, 296.0f, 230.0f);
 		ResolutionScaleSlider = MakeRowSlider(Page, TEXT("BVResScaleSlider"), 276.0f, 296.0f, 260.0f, 50.0f, 120.0f, 5.0f);
 		ResolutionScaleSlider->OnValueChanged.AddUObject(this, &UBVSettingsWidget::OnResolutionScaleChanged);
 		ResolutionScaleValueText = MakeLabel(Page, TEXT("BVResScaleValue"), TEXT("100 %"), 15, BvGreen, 546.0f, 296.0f, 90.0f);
 
-		MakeLabel(Page, TEXT("BVScalabilityHeader"), TEXT("CALIDAD INDIVIDUAL — «AUTO» sigue el preajuste"), 14, BvAmber, 36.0f, 336.0f, 620.0f);
+		MakeLabel(Page, TEXT("BVScalabilityHeader"), TEXT("CALIDAD INDIVIDUAL - "AUTO" sigue el preajuste"), 14, BvAmber, 36.0f, 336.0f, 620.0f);
 
 		for (int32 i = 0; i < 9; ++i)
 		{
@@ -417,7 +417,7 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 			Combo->AddOption(TEXT("BAJO"));
 			Combo->AddOption(TEXT("MEDIO"));
 			Combo->AddOption(TEXT("ALTO"));
-			Combo->AddOption(TEXT("ÉPICO"));
+			Combo->AddOption(TEXT("EPICO"));
 			Combo->OnSelectionChanged.AddUObject(this, &UBVSettingsWidget::OnScalabilityComboChanged);
 			ScalabilityCombos.Add(Combo);
 		}
@@ -445,21 +445,21 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 		InvertYCheck->OnCheckStateChanged.AddUObject(this, &UBVSettingsWidget::OnInvertYChanged);
 		Y += Step;
 
-		MakeLabel(Page, TEXT("BVFovLabel"), TEXT("CAMPO DE VISIÓN (FOV)"), 15, BvOffWhite, 36.0f, Y, 300.0f);
+		MakeLabel(Page, TEXT("BVFovLabel"), TEXT("CAMPO DE VISION (FOV)"), 15, BvOffWhite, 36.0f, Y, 300.0f);
 		FovSlider = MakeRowSlider(Page, TEXT("BVFovSlider"), 346.0f, Y, 260.0f, 60.0f, 120.0f, 1.0f);
 		FovSlider->OnValueChanged.AddUObject(this, &UBVSettingsWidget::OnFovChanged);
-		FovValueText = MakeLabel(Page, TEXT("BVFovValue"), TEXT("90°"), 15, BvGreen, 616.0f, Y, 80.0f);
+		FovValueText = MakeLabel(Page, TEXT("BVFovValue"), TEXT("90"), 15, BvGreen, 616.0f, Y, 80.0f);
 		Y += Step;
 
 		HeadBobCheck = MakeRowCheckBox(Page, TEXT("BVHeadBobCheck"), TEXT("Balanceo de cabeza al andar"), 346.0f, Y, 360.0f);
 		HeadBobCheck->OnCheckStateChanged.AddUObject(this, &UBVSettingsWidget::OnHeadBobChanged);
 		Y += Step;
 
-		ShakeCheck = MakeRowCheckBox(Page, TEXT("BVShakeCheck"), TEXT("Sacudida de cámara (impactos)"), 346.0f, Y, 360.0f);
+		ShakeCheck = MakeRowCheckBox(Page, TEXT("BVShakeCheck"), TEXT("Sacudida de camara (impactos)"), 346.0f, Y, 360.0f);
 		ShakeCheck->OnCheckStateChanged.AddUObject(this, &UBVSettingsWidget::OnShakeChanged);
 		Y += Step;
 
-		ReduceShakeCheck = MakeRowCheckBox(Page, TEXT("BVReduceShakeCheck"), TEXT("Reducir sacudida e inclinación"), 346.0f, Y, 380.0f);
+		ReduceShakeCheck = MakeRowCheckBox(Page, TEXT("BVReduceShakeCheck"), TEXT("Reducir sacudida e inclinacion"), 346.0f, Y, 380.0f);
 		ReduceShakeCheck->OnCheckStateChanged.AddUObject(this, &UBVSettingsWidget::OnReduceShakeChanged);
 		Y += Step;
 
@@ -467,7 +467,7 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 		HudModeCombo = MakeRowCombo(Page, TEXT("BVHudModeCombo"), 346.0f, Y - 4.0f, 200.0f);
 		HudModeCombo->OnSelectionChanged.AddUObject(this, &UBVSettingsWidget::OnHudModeComboChanged);
 		HudModeCombo->AddOption(TEXT("Completo"));
-		HudModeCombo->AddOption(TEXT("Mínimo"));
+		HudModeCombo->AddOption(TEXT("Minimo"));
 		HudModeCombo->AddOption(TEXT("Limpio"));
 		Y += Step;
 
@@ -488,8 +488,8 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 		EffectsSlider->OnValueChanged.AddUObject(this, &UBVSettingsWidget::OnEffectsVolumeChanged);
 		EffectsValueText = MakeLabel(Page, TEXT("BVEffectsValue"), TEXT("100 %"), 15, BvGreen, 616.0f, 156.0f, 90.0f);
 
-		MakeLabel(Page, TEXT("BVMusicLabel"), TEXT("MÚSICA"), 15, BvGrey, 36.0f, 196.0f, 300.0f);
-		MakeLabel(Page, TEXT("BVMusicState"), TEXT("PENDIENTE — esta beta no incluye música"), 14, BvGrey, 346.0f, 196.0f, 420.0f);
+		MakeLabel(Page, TEXT("BVMusicLabel"), TEXT("MUSICA"), 15, BvGrey, 36.0f, 196.0f, 300.0f);
+		MakeLabel(Page, TEXT("BVMusicState"), TEXT("PENDIENTE - esta beta no incluye musica"), 14, BvGrey, 346.0f, 196.0f, 420.0f);
 
 		UTextBlock* Note = MakeLabel(Page, TEXT("BVAudioNote"),
 			TEXT("El volumen general afecta a todo el audio del juego. El volumen de efectos ajusta los disparos, impactos y recargas."),
@@ -507,7 +507,7 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 
 	UCanvasPanel* ConfirmCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(TEXT("BVConfirmCanvas")));
 	ConfirmBar->AddChild(ConfirmCanvas);
-	ConfirmText = MakeLabel(ConfirmCanvas, TEXT("BVConfirmText"), TEXT("Resolución pendiente de confirmación."), 14, BvOffWhite, 14.0f, 10.0f, 600.0f);
+	ConfirmText = MakeLabel(ConfirmCanvas, TEXT("BVConfirmText"), TEXT("Resolucion pendiente de confirmacion."), 14, BvOffWhite, 14.0f, 10.0f, 600.0f);
 	KeepResolutionButton = MakeRowButton(ConfirmCanvas, TEXT("BVKeepResolution"), TEXT("MANTENER"), 632.0f, 6.0f, 150.0f, 30.0f);
 	KeepResolutionButton->OnClicked.AddDynamic(this, &UBVSettingsWidget::OnKeepResolutionClicked);
 	RevertResolutionButton = MakeRowButton(ConfirmCanvas, TEXT("BVRevertResolution"), TEXT("REVERTIR"), 796.0f, 6.0f, 150.0f, 30.0f);
@@ -681,7 +681,7 @@ void UBVSettingsWidget::UpdateConfirmBarVisibility()
 	if (bPending && ConfirmText)
 	{
 		ConfirmText->SetText(FText::FromString(
-			TEXT("Resolución pendiente: pulsa MANTENER para quedarla o REVERTIR para volver (10 segundos).")));
+			TEXT("Resolucion pendiente: pulsa MANTENER para quedarla o REVERTIR para volver (10 segundos).")));
 	}
 	if (bPanelOpen)
 	{
@@ -791,7 +791,7 @@ void UBVSettingsWidget::RefreshControls(const FBVGameSettings& Source)
 	if (FpsLimitCombo)
 	{
 		int32 BestIndex = 0;
-		float BestDiff = TNumericLimits<float>::Max();
+		float BestDiff = 3.4e38f;
 		for (int32 i = 0; i < FpsLimitValues.Num(); ++i)
 		{
 			const float Diff = FMath::Abs(FpsLimitValues[i] - Source.FrameRateLimit);
@@ -850,7 +850,7 @@ void UBVSettingsWidget::RefreshControls(const FBVGameSettings& Source)
 	}
 	if (FovValueText)
 	{
-		FovValueText->SetText(FText::FromString(FString::Printf(TEXT("%d°"), FMath::RoundToInt(Source.FieldOfView))));
+		FovValueText->SetText(FText::FromString(FString::Printf(TEXT("%d"), FMath::RoundToInt(Source.FieldOfView))));
 	}
 	if (HeadBobCheck)
 	{
@@ -866,7 +866,7 @@ void UBVSettingsWidget::RefreshControls(const FBVGameSettings& Source)
 	}
 	if (HudModeCombo)
 	{
-		const TCHAR* HudOption = (Source.HudMode == EBVHudMode::Minimal) ? TEXT("Mínimo")
+		const TCHAR* HudOption = (Source.HudMode == EBVHudMode::Minimal) ? TEXT("Minimo")
 			: (Source.HudMode == EBVHudMode::Clean ? TEXT("Limpio") : TEXT("Completo"));
 		HudModeCombo->SetSelectedOption(HudOption);
 	}
@@ -912,7 +912,7 @@ void UBVSettingsWidget::HandleSettingsChangedExternal()
 		if (bPanelOpen)
 		{
 			RefreshControls(Subsystem->GetSettings());
-			SetStatus(TEXT("La configuración volvió a los valores anteriores."));
+			SetStatus(TEXT("La configuracion volvio a los valores anteriores."));
 		}
 	}
 }
@@ -938,7 +938,7 @@ void UBVSettingsWidget::OnApplyClicked()
 	{
 		Subsystem->ApplyResolutionWithConfirmation(WorkingCopy.Resolution, WorkingCopy.WindowMode);
 		Subsystem->SetSettings(WorkingCopy);
-		SetStatus(TEXT("Resolución aplicada. Confirma o se revertirá en 10 segundos."));
+		SetStatus(TEXT("Resolucion aplicada. Confirma o se revertira en 10 segundos."));
 	}
 	else
 	{
@@ -967,7 +967,7 @@ void UBVSettingsWidget::OnKeepResolutionClicked()
 		Subsystem->ConfirmPendingResolution();
 	}
 	UpdateConfirmBarVisibility();
-	SetStatus(TEXT("Resolución confirmada."));
+	SetStatus(TEXT("Resolucion confirmada."));
 }
 
 void UBVSettingsWidget::OnRevertResolutionClicked()
@@ -978,7 +978,7 @@ void UBVSettingsWidget::OnRevertResolutionClicked()
 		RefreshControls(Subsystem->GetSettings());
 	}
 	UpdateConfirmBarVisibility();
-	SetStatus(TEXT("Resolución revertida a la anterior."));
+	SetStatus(TEXT("Resolucion revertida a la anterior."));
 }
 
 void UBVSettingsWidget::OnGraphicsTabClicked() { ShowPage(0); }
@@ -1053,7 +1053,7 @@ void UBVSettingsWidget::OnHudModeComboChanged(FString SelectedItem, ESelectInfo:
 	{
 		return;
 	}
-	if (SelectedItem == TEXT("Mínimo"))
+	if (SelectedItem == TEXT("Minimo"))
 	{
 		WorkingCopy.HudMode = EBVHudMode::Minimal;
 	}
@@ -1134,7 +1134,7 @@ void UBVSettingsWidget::OnFovChanged(float Value)
 	WorkingCopy.FieldOfView = Value;
 	if (FovValueText)
 	{
-		FovValueText->SetText(FText::FromString(FString::Printf(TEXT("%d°"), FMath::RoundToInt(Value))));
+		FovValueText->SetText(FText::FromString(FString::Printf(TEXT("%d"), FMath::RoundToInt(Value))));
 	}
 }
 

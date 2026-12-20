@@ -128,7 +128,7 @@ void UBVLoadingWidget::BuildLayoutIfNeeded()
 	FSlateFontInfo SubtitleFont = CreatedSubtitleText->GetFont();
 	SubtitleFont.Size = 13;
 	CreatedSubtitleText->SetFont(SubtitleFont);
-	CreatedSubtitleText->SetText(FText::FromString(FString::Printf(TEXT("%s · DEVELOPMENT BETA · v%s"),
+	CreatedSubtitleText->SetText(FText::FromString(FString::Printf(TEXT("%s - DEVELOPMENT BETA - v%s"),
 		BVBuildInfo::ProductName, BVBuildInfo::Version)));
 	CreatedSubtitleText->SetVisibility(ESlateVisibility::HitTestInvisible);
 	ConfigureCenteredSlot(CreatedSubtitleText, FVector2D(0.0f, 30.0f), FVector2D(720.0f, 22.0f));

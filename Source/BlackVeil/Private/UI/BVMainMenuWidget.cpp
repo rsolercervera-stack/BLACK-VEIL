@@ -328,7 +328,7 @@ void UBVMainMenuWidget::BuildLayoutIfNeeded()
 
 	MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVTitle"), BVBuildInfo::ProductName, 54, BvOffWhite, 0.0f, 16.0f, 430.0f, 62.0f);
 	MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVSubtitle"), TEXT("DEVELOPMENT BETA"), 16, BvGreen, 2.0f, 84.0f, 430.0f, 24.0f);
-	IncompleteText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVIncomplete"), TEXT("BUILD INCOMPLETA — SOLO LABORATORIO"), 14, BvAmber, 2.0f, 110.0f, 430.0f, 22.0f);
+	IncompleteText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVIncomplete"), TEXT("BUILD INCOMPLETA - SOLO LABORATORIO"), 14, BvAmber, 2.0f, 110.0f, 430.0f, 22.0f);
 	IncompleteText->SetVisibility(ESlateVisibility::Collapsed);
 
 	UTextBlock* DummyLabel = nullptr;
@@ -345,15 +345,15 @@ void UBVMainMenuWidget::BuildLayoutIfNeeded()
 	TrainingButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleTrainingClicked);
 	ButtonY += ButtonStep;
 
-	LabButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVLabButton"), TEXT("LABORATORIO DE FÍSICAS"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	LabButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVLabButton"), TEXT("LABORATORIO DE FISICAS"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
 	LabButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleLabClicked);
 	ButtonY += ButtonStep;
 
-	CampaignButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVCampaignButton"), TEXT("CAMPAÑA"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	CampaignButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVCampaignButton"), TEXT("CAMPANA"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
 	CampaignButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleCampaignClicked);
 	ButtonY += ButtonStep;
 
-	SettingsButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVSettingsButton"), TEXT("CONFIGURACIÓN"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	SettingsButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVSettingsButton"), TEXT("CONFIGURACION"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
 	SettingsButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleSettingsClicked);
 	ButtonY += ButtonStep;
 
@@ -361,7 +361,7 @@ void UBVMainMenuWidget::BuildLayoutIfNeeded()
 	NewsButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleNewsClicked);
 	ButtonY += ButtonStep;
 
-	CreditsButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVCreditsButton"), TEXT("CRÉDITOS"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	CreditsButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVCreditsButton"), TEXT("CREDITOS"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
 	CreditsButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleCreditsClicked);
 	ButtonY += ButtonStep;
 
@@ -374,16 +374,16 @@ void UBVMainMenuWidget::BuildLayoutIfNeeded()
 	VersionText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVVersionText"), TEXT(""), 13, BvGrey, 2.0f, ButtonY + 44.0f, 420.0f, 20.0f);
 	ProfileText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVProfileText"), TEXT(""), 13, BvGrey, 2.0f, ButtonY + 64.0f, 420.0f, 20.0f);
 
-	BuildInfoPanel(CampaignPanel, TEXT("BVCampaignPanel"), TEXT("CAMPAÑA"),
-		TEXT("OPERACIÓN MEDIANOCHE\nPRÓXIMAMENTE\n\nLa campaña todavía no está disponible en esta beta de desarrollo. Los mapas jugables actuales son el laboratorio de físicas y, cuando está incluido en la build, el campo de entrenamiento."),
+	BuildInfoPanel(CampaignPanel, TEXT("BVCampaignPanel"), TEXT("CAMPANA"),
+		TEXT("OPERACION MEDIANOCHE\nPROXIMAMENTE\n\nLa campana todavia no esta disponible en esta beta de desarrollo. Los mapas jugables actuales son el laboratorio de fisicas y, cuando esta incluido en la build, el campo de entrenamiento."),
 		CampaignBackButton);
 	CampaignBackButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandlePanelBackClicked);
 
 	BuildInfoPanel(NewsPanel, TEXT("BVNewsPanel"), TEXT("NOVEDADES"), LoadChangelogText(), NewsBackButton);
 	NewsBackButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandlePanelBackClicked);
 
-	BuildInfoPanel(CreditsPanel, TEXT("BVCreditsPanel"), TEXT("CRÉDITOS"),
-		TEXT("BLACK VEIL — Development Beta\n\nDiseño y programación: equipo del proyecto BLACK VEIL.\nMotor: Unreal Engine 5.4.\nRecursos visuales: texturas CC0 (Poly Haven) y texturas procedurales propias.\nAudio: efectos procedurales provisionales de la beta.\n\nGracias por probar esta versión de desarrollo."),
+	BuildInfoPanel(CreditsPanel, TEXT("BVCreditsPanel"), TEXT("CREDITOS"),
+		TEXT("BLACK VEIL - Development Beta\n\nDiseno y programacion: equipo del proyecto BLACK VEIL.\nMotor: Unreal Engine 5.4.\nRecursos visuales: texturas CC0 (Poly Haven) y texturas procedurales propias.\nAudio: efectos procedurales provisionales de la beta.\n\nGracias por probar esta version de desarrollo."),
 		CreditsBackButton);
 	CreditsBackButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandlePanelBackClicked);
 
@@ -400,11 +400,11 @@ void UBVMainMenuWidget::BuildLayoutIfNeeded()
 	ConfigureFull(ConfirmBorder);
 
 	MakeMenuLabel(WidgetTree, ConfirmPanel, TEXT("BVConfirmTitle"), TEXT("SALIR"), 22, BvOffWhite, 28.0f, 20.0f, 500.0f, 32.0f);
-	MakeMenuLabel(WidgetTree, ConfirmPanel, TEXT("BVConfirmBody"), TEXT("¿Seguro que quieres salir al escritorio?"), 16, BvOffWhite, 28.0f, 62.0f, 500.0f, 28.0f);
+	MakeMenuLabel(WidgetTree, ConfirmPanel, TEXT("BVConfirmBody"), TEXT("Seguro que quieres salir al escritorio?"), 16, BvOffWhite, 28.0f, 62.0f, 500.0f, 28.0f);
 
 	ConfirmNoButton = MakeMenuButton(WidgetTree, ConfirmPanel, TEXT("BVConfirmNo"), TEXT("NO"), 250.0f, 150.0f, 130.0f, 40.0f, BvButtonNormal, DummyLabel);
 	ConfirmNoButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleConfirmNoClicked);
-	ConfirmYesButton = MakeMenuButton(WidgetTree, ConfirmPanel, TEXT("BVConfirmYes"), TEXT("SÍ"), 394.0f, 150.0f, 130.0f, 40.0f, BvButtonNormal, DummyLabel);
+	ConfirmYesButton = MakeMenuButton(WidgetTree, ConfirmPanel, TEXT("BVConfirmYes"), TEXT("SI"), 394.0f, 150.0f, 130.0f, 40.0f, BvButtonNormal, DummyLabel);
 	ConfirmYesButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleConfirmYesClicked);
 }
 
@@ -483,7 +483,7 @@ FString UBVMainMenuWidget::LoadChangelogText() const
 	{
 		return Contents;
 	}
-	return TEXT("NOVEDADES DE LA BETA\n\nIMPLEMENTADO\n- Menú principal, pausa y configuraciónfuncionales.\n- Laboratorio de físicas jugable.\n\nEN DESARROLLO\n- Campaña «Operación Medianoche» (próximamente).\n- Campo de entrenamiento según la build.\n\nConsulta CHANGELOG_BETA.txt junto al ejecutable para el detalle de esta build.");
+	return TEXT("NOVEDADES DE LA BETA\n\nIMPLEMENTADO\n- Menu principal, pausa y configuracionfuncionales.\n- Laboratorio de fisicas jugable.\n\nEN DESARROLLO\n- Campana "Operacion Medianoche" (proximamente).\n- Campo de entrenamiento segun la build.\n\nConsulta CHANGELOG_BETA.txt junto al ejecutable para el detalle de esta build.");
 }
 
 bool UBVMainMenuWidget::IsPackageAvailable(const FString& PackagePath)
@@ -532,7 +532,7 @@ void UBVMainMenuWidget::RefreshVersionTexts()
 	const FString Version = BuildVersion.IsEmpty() ? FString(BVBuildInfo::Version) : BuildVersion;
 	if (VersionText)
 	{
-		VersionText->SetText(FText::FromString(FString::Printf(TEXT("v%s · BUILD %s"), *Version, *BuildNumber)));
+		VersionText->SetText(FText::FromString(FString::Printf(TEXT("v%s - BUILD %s"), *Version, *BuildNumber)));
 	}
 	if (ProfileText)
 	{
@@ -778,11 +778,11 @@ void UBVMainMenuWidget::HandlePlayClicked()
 	}
 	else if (IsLabIncluded())
 	{
-		RequestTravel(BVBuildInfo::LabMapPackage, TEXT("CARGANDO LABORATORIO DE FÍSICAS..."));
+		RequestTravel(BVBuildInfo::LabMapPackage, TEXT("CARGANDO LABORATORIO DE FISICAS..."));
 	}
 	else
 	{
-		SetStatusText(TEXT("Ningún mapa jugable está incluido en esta build."));
+		SetStatusText(TEXT("Ningun mapa jugable esta incluido en esta build."));
 	}
 }
 
@@ -802,11 +802,11 @@ void UBVMainMenuWidget::HandleLabClicked()
 {
 	if (IsLabIncluded())
 	{
-		RequestTravel(BVBuildInfo::LabMapPackage, TEXT("CARGANDO LABORATORIO DE FÍSICAS..."));
+		RequestTravel(BVBuildInfo::LabMapPackage, TEXT("CARGANDO LABORATORIO DE FISICAS..."));
 	}
 	else
 	{
-		SetStatusText(TEXT("Laboratorio de físicas no disponible en esta build (error de empaquetado)."));
+		SetStatusText(TEXT("Laboratorio de fisicas no disponible en esta build (error de empaquetado)."));
 	}
 }
 

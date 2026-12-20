@@ -215,7 +215,7 @@ void UBVPauseMenuWidget::BuildLayoutIfNeeded()
 
 	MakePauseLabel(WidgetTree, MainPanel, TEXT("BVPauseTitle"), TEXT("PAUSA"), 34, BvOffWhite, 30.0f, 24.0f, 400.0f, 42.0f);
 	MakePauseLabel(WidgetTree, MainPanel, TEXT("BVPauseSubtitle"),
-		FString::Printf(TEXT("%s · DEVELOPMENT BETA · v%s"), BVBuildInfo::ProductName, BVBuildInfo::Version),
+		FString::Printf(TEXT("%s - DEVELOPMENT BETA - v%s"), BVBuildInfo::ProductName, BVBuildInfo::Version),
 		12, BvGreen, 30.0f, 68.0f, 400.0f, 20.0f);
 
 	float ButtonY = 116.0f;
@@ -226,16 +226,16 @@ void UBVPauseMenuWidget::BuildLayoutIfNeeded()
 	RestartButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseRestart"), TEXT("REINICIAR PRUEBA"), 40.0f, ButtonY, 380.0f, 44.0f, BvButtonNormal);
 	RestartButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleRestartClicked);
 	ButtonY += ButtonStep;
-	SettingsButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseSettings"), TEXT("CONFIGURACIÓN"), 40.0f, ButtonY, 380.0f, 44.0f, BvButtonNormal);
+	SettingsButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseSettings"), TEXT("CONFIGURACION"), 40.0f, ButtonY, 380.0f, 44.0f, BvButtonNormal);
 	SettingsButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleSettingsClicked);
 	ButtonY += ButtonStep;
-	ReturnMenuButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseReturn"), TEXT("VOLVER AL MENÚ PRINCIPAL"), 40.0f, ButtonY, 380.0f, 44.0f, BvButtonNormal);
+	ReturnMenuButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseReturn"), TEXT("VOLVER AL MENU PRINCIPAL"), 40.0f, ButtonY, 380.0f, 44.0f, BvButtonNormal);
 	ReturnMenuButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleReturnMenuClicked);
 	ButtonY += ButtonStep;
 	QuitButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseQuit"), TEXT("SALIR AL ESCRITORIO"), 40.0f, ButtonY, 380.0f, 44.0f, BvButtonNormal);
 	QuitButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleQuitClicked);
 
-	MakePauseLabel(WidgetTree, MainPanel, TEXT("BVPauseHint"), TEXT("ESC — continuar"), 12, BvGrey, 30.0f, 452.0f, 400.0f, 20.0f);
+	MakePauseLabel(WidgetTree, MainPanel, TEXT("BVPauseHint"), TEXT("ESC - continuar"), 12, BvGrey, 30.0f, 452.0f, 400.0f, 20.0f);
 
 	// ---- Confirmation ----
 	ConfirmPanel = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(TEXT("BVPauseConfirmRoot")));
@@ -249,12 +249,12 @@ void UBVPauseMenuWidget::BuildLayoutIfNeeded()
 	ConfirmBorder->SetPadding(FMargin(0.0f));
 	ConfigureFull(ConfirmBorder);
 
-	ConfirmBodyText = MakePauseLabel(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmBody"), TEXT("¿Confirmar?"), 16, BvOffWhite, 28.0f, 34.0f, 484.0f, 60.0f);
+	ConfirmBodyText = MakePauseLabel(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmBody"), TEXT("Confirmar?"), 16, BvOffWhite, 28.0f, 34.0f, 484.0f, 60.0f);
 	ConfirmBodyText->SetAutoWrapText(true);
 
 	ConfirmNoButton = MakePauseButton(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmNo"), TEXT("NO"), 150.0f, 140.0f, 110.0f, 38.0f, BvButtonNormal);
 	ConfirmNoButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleConfirmNoClicked);
-	ConfirmYesButton = MakePauseButton(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmYes"), TEXT("SÍ"), 274.0f, 140.0f, 110.0f, 38.0f, BvButtonNormal);
+	ConfirmYesButton = MakePauseButton(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmYes"), TEXT("SI"), 274.0f, 140.0f, 110.0f, 38.0f, BvButtonNormal);
 	ConfirmYesButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleConfirmYesClicked);
 }
 
@@ -450,7 +450,7 @@ void UBVPauseMenuWidget::HandleResumeClicked()
 
 void UBVPauseMenuWidget::HandleRestartClicked()
 {
-	OpenConfirm(EBVPauseConfirmKind::RestartTest, TEXT("¿Reiniciar la prueba actual?\nSe perderá el progreso de esta sesión."));
+	OpenConfirm(EBVPauseConfirmKind::RestartTest, TEXT("Reiniciar la prueba actual?\nSe perdera el progreso de esta sesion."));
 }
 
 void UBVPauseMenuWidget::HandleSettingsClicked()
@@ -465,12 +465,12 @@ void UBVPauseMenuWidget::HandleSettingsClicked()
 
 void UBVPauseMenuWidget::HandleReturnMenuClicked()
 {
-	OpenConfirm(EBVPauseConfirmKind::ReturnToMenu, TEXT("¿Volver al menú principal?"));
+	OpenConfirm(EBVPauseConfirmKind::ReturnToMenu, TEXT("Volver al menu principal?"));
 }
 
 void UBVPauseMenuWidget::HandleQuitClicked()
 {
-	OpenConfirm(EBVPauseConfirmKind::QuitGame, TEXT("¿Seguro que quieres salir al escritorio?"));
+	OpenConfirm(EBVPauseConfirmKind::QuitGame, TEXT("Seguro que quieres salir al escritorio?"));
 }
 
 void UBVPauseMenuWidget::HandleConfirmYesClicked()
