@@ -76,17 +76,37 @@ function Get-BVLogStem {
 }
 
 function Format-BVProcessArgument {
+    # Windows quoting rules expected by the MSVC CRT (same algorithm as
+    # Python subprocess.list2cmdline): quote when the argument is empty or
+    # contains space/tab/quote; inside quotes, double every backslash run
+    # that precedes an embedded quote or the closing quote, and escape
+    # embedded quotes with one backslash. The previous version did not
+    # double backslashes before embedded quotes, corrupting arguments like
+    # 'a\"b' (HOTFIX 014, TestProcessRunner test 13).
     param([string]$Argument)
-    if ($null -eq $Argument) { return '""' }
-    if ($Argument -eq "") { return '""' }
-    if ($Argument -match '[\s"]') {
-        $escaped = $Argument -replace '"', '\"'
-        $trailing = 0
-        for ($i = $escaped.Length - 1; $i -ge 0 -and $escaped[$i] -eq '\'; $i--) { $trailing++ }
-        if ($trailing -gt 0) { $escaped += ('\' * $trailing) }
-        return '"' + $escaped + '"'
+    if ($null -eq $Argument -or $Argument -eq "") { return '""' }
+    if ($Argument -notmatch '[\s"]') { return $Argument }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    $backslashes = 0
+    foreach ($ch in $Argument.ToCharArray()) {
+        if ($ch -eq '\') {
+            $backslashes++
+        } elseif ($ch -eq '"') {
+            [void]$sb.Append(('\' * ($backslashes * 2 + 1)))
+            [void]$sb.Append('"')
+            $backslashes = 0
+        } else {
+            if ($backslashes -gt 0) {
+                [void]$sb.Append(('\' * $backslashes))
+                $backslashes = 0
+            }
+            [void]$sb.Append($ch)
+        }
     }
-    return $Argument
+    if ($backslashes -gt 0) { [void]$sb.Append(('\' * ($backslashes * 2))) }
+    [void]$sb.Append('"')
+    return $sb.ToString()
 }
 
 function Read-BVNewTailLines {

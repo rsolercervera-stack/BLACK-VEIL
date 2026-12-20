@@ -44,13 +44,22 @@ if (-not $psExe) { $psExe = Join-Path $PSHOME "powershell.exe" }
 $pythonInfo = Find-BVPython
 
 $script:testResults = @()
+$script:runnerCounter = 0
 function Add-BVRunnerResult {
+    # HOTFIX 014: veredicto numerado por prueba en consola ([NN/20] nombre
+    # ... PASS/FAIL) con el detalle en la linea siguiente, para que quien
+    # ejecuta la suite vea que prueba falla sin abrir logs. El informe
+    # TXT/JSON conserva su formato "[PASS] nombre - detalle" sin cambios.
     param([string]$Name, [bool]$Pass, [string]$Detail)
     $script:testResults += [PSCustomObject]@{ name = $Name; pass = $Pass; detail = $Detail }
+    $script:runnerCounter++
+    $number = $script:runnerCounter
+    if ($Name -match '\(test (\d+)') { $number = [int]$Matches[1] }
     $tag = "FAIL"
     $color = "Red"
     if ($Pass) { $tag = "PASS"; $color = "Green" }
-    Write-Host "[RUNNER] $tag $Name - $Detail" -ForegroundColor $color
+    Write-Host ("[{0:D2}/20] {1} ... {2}" -f $number, $Name, $tag) -ForegroundColor $color
+    if ($Detail) { Write-Host "    $Detail" }
 }
 
 function Invoke-TestProc {
@@ -75,6 +84,79 @@ function Read-TestLogText {
         return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
     }
     return ""
+}
+
+function Read-BVArgvJson {
+    # Lee un array JSON como UTF-8 explicito y devuelve List[object] con los
+    # elementos exactos (sin aplanar anidados). HOTFIX 014: en PS 5.1,
+    # ConvertFrom-Json emite un array JSON de nivel superior como UN objeto
+    # de pipeline; @(ConvertFrom-Json) lo envolvia en un array anidado
+    # (Count=1, "-join" => "System.Object[]") y test 13 nunca comparaba.
+    # Distinguir Array vs escalar hace el desempaquetado determinista.
+    param([string]$Path)
+    $list = New-Object System.Collections.Generic.List[object]
+    $raw = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+    $parsed = $raw | ConvertFrom-Json
+    if ($null -eq $parsed) { return ,$list }
+    if ($parsed -is [System.Array]) {
+        foreach ($item in $parsed) { [void]$list.Add($item) }
+    } else {
+        [void]$list.Add($parsed)
+    }
+    return ,$list
+}
+
+function Format-BVArgvValue {
+    param($Value)
+    if ($null -eq $Value) { return "<null>" }
+    if ($Value -is [System.Array]) { return ("<array count={0}>" -f $Value.Count) }
+    return ([string]$Value | ConvertTo-Json -Compress)
+}
+
+function Compare-BVArgv {
+    # Comparacion ordinal estricta elemento a elemento (orden, tipo exacto,
+    # longitud y contenido; el argumento vacio cuenta). Devuelve UN objeto
+    # { Pass, Detail }; en fallo, Detail incluye indice, valores escapados
+    # JSON, longitudes, tipos y el primer caracter diferente.
+    param(
+        [System.Collections.Generic.List[string]]$Expected,
+        [System.Collections.Generic.List[object]]$Received,
+        [string]$Tag
+    )
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($Received.Count -ne $Expected.Count) {
+        [void]$problems.Add(("count EXPECTED={0} ACTUAL={1}" -f $Expected.Count, $Received.Count))
+    }
+    $minCount = [Math]::Min($Expected.Count, $Received.Count)
+    for ($i = 0; $i -lt $minCount; $i++) {
+        $e = [string]$Expected[$i]
+        $a = $Received[$i]
+        if ($null -ne $a -and $a -is [System.Array]) {
+            [void]$problems.Add(("TEST=13 PHASE={0} ARGUMENT_INDEX={1} RESULT=FAIL ACTUAL_TYPE=System.Object[] ACTUAL_COUNT={2} EXPECTED={3} EXPECTED_LENGTH={4}" -f $Tag, $i, $a.Count, (Format-BVArgvValue -Value $e), $e.Length))
+            break
+        }
+        if ($null -eq $a -or $a -isnot [string]) {
+            $aType = "<null>"
+            if ($null -ne $a) { $aType = $a.GetType().FullName }
+            [void]$problems.Add(("TEST=13 PHASE={0} ARGUMENT_INDEX={1} RESULT=FAIL TYPE_MISMATCH EXPECTED={2} EXPECTED_TYPE=System.String ACTUAL_TYPE={3} EXPECTED_LENGTH={4}" -f $Tag, $i, (Format-BVArgvValue -Value $e), $aType, $e.Length))
+            break
+        }
+        $aText = [string]$a
+        if (-not [string]::Equals($e, $aText, [System.StringComparison]::Ordinal)) {
+            $firstDiff = -1
+            $shared = [Math]::Min($e.Length, $aText.Length)
+            for ($c = 0; $c -lt $shared; $c++) {
+                if ($e[$c] -ne $aText[$c]) { $firstDiff = $c; break }
+            }
+            if ($firstDiff -lt 0) { $firstDiff = $shared }
+            [void]$problems.Add(("TEST=13 PHASE={0} ARGUMENT_INDEX={1} RESULT=FAIL FIRST_DIFF_INDEX={2} EXPECTED={3} ACTUAL={4} EXPECTED_LENGTH={5} ACTUAL_LENGTH={6} EXPECTED_TYPE=System.String ACTUAL_TYPE=System.String" -f $Tag, $i, $firstDiff, (Format-BVArgvValue -Value $e), (Format-BVArgvValue -Value $aText), $e.Length, $aText.Length))
+            break
+        }
+    }
+    if ($problems.Count -eq 0) {
+        return [PSCustomObject]@{ Pass = $true; Detail = ("count={0} round-trip ordinal exacto" -f $Expected.Count) }
+    }
+    return [PSCustomObject]@{ Pass = $false; Detail = ($problems -join "; ") }
 }
 
 Write-Host "=== BLACK VEIL - TestProcessRunner (session 003) ===" -ForegroundColor Cyan
@@ -197,12 +279,15 @@ if (-not $Fast) {
         $pyArgs = @()
         if ($pythonInfo.Prefix) { $pyArgs += $pythonInfo.Prefix }
         $pyArgs += @($bigScript)
-        $res11 = Invoke-TestProc -Name "t11" -FilePath ([string]$pythonInfo.Exe) -Arguments $pyArgs -TimeoutSeconds 240
+        # HOTFIX 014: -NoTail para no inundar la consola con los ~40k
+        # registros sinteticos; stdout/stderr completos quedan en sus
+        # ficheros de log y solo se muestra el resumen con tamanos.
+        $res11 = Invoke-TestProc -Name "t11" -FilePath ([string]$pythonInfo.Exe) -Arguments $pyArgs -TimeoutSeconds 240 -NoTail
         $sizeOut = 0; $sizeErr = 0
         if (Test-Path -LiteralPath $res11.StdOutPath -PathType Leaf) { $sizeOut = (Get-Item -LiteralPath $res11.StdOutPath).Length }
         if (Test-Path -LiteralPath $res11.StdErrPath -PathType Leaf) { $sizeErr = (Get-Item -LiteralPath $res11.StdErrPath).Length }
         $ok11 = ((Test-BVProcessSucceeded -Result $res11) -and $sizeOut -gt 1000000 -and $sizeErr -gt 1000000)
-        Add-BVRunnerResult -Name "stdout+stderr grandes sin deadlock (test 11)" -Pass $ok11 -Detail ("exit=$($res11.ExitCode) stdoutBytes=$sizeOut stderrBytes=$sizeErr duracion=$($res11.DurationSeconds)s")
+        Add-BVRunnerResult -Name "stdout+stderr grandes sin deadlock (test 11)" -Pass $ok11 -Detail ("exit=$($res11.ExitCode) stdoutBytes=$sizeOut stderrBytes=$sizeErr Duration=$($res11.DurationSeconds)s Deadlock=$(-not $ok11)")
     } catch {
         Add-BVRunnerResult -Name "stdout+stderr grandes sin deadlock (test 11)" -Pass $false -Detail ("excepcion: " + $_.Exception.Message)
     }
@@ -227,7 +312,17 @@ if (-not $Fast) {
         Add-BVRunnerResult -Name "ruta con espacios + WorkingDirectory (test 12)" -Pass $false -Detail ("excepcion: " + $_.Exception.Message)
     }
 
-    # ---------- 13: argumentos especiales ----------
+    # ---------- 13: round-trip estricto de argumentos (nativo + cadena .bat) ----------
+    # HOTFIX 014: la version anterior fallaba en PowerShell 5.1 porque
+    # @(ConvertFrom-Json) envolvia el array JSON de salida en un array
+    # anidado (Count=1; al unirlo con -join se mostraba "System.Object[]")
+    # y la comparacion de contenido nunca llegaba a ejecutarse. Ahora el
+    # hijo escribe sys.argv[2:] a un JSON UTF-8 en fichero; la prueba lo
+    # lee como UTF-8 explicito (Read-BVArgvJson) y compara ordinalmente:
+    # numero exacto, orden, tipos, longitudes y contenido, incluido el
+    # argumento vacio. La fase .bat reproduce la construccion real
+    # cmd.exe /c ""ruta\fake.bat" args" de BuildGame/Setup/beta para
+    # descartar dobles escapes con rutas del motor (espacios, barra final).
     try {
         if (-not $pythonInfo) { throw "python no encontrado" }
         $echoScript = Join-Path $tmpBase "argv_echo.py"
@@ -237,26 +332,90 @@ if (-not $Fast) {
             "with open(out, 'w', encoding='utf-8') as fh:",
             "    json.dump(sys.argv[2:], fh, ensure_ascii=False)"
         ) | Set-Content -LiteralPath $echoScript -Encoding UTF8
-        $argvOut = Join-Path $tmpBase "argv_out.json"
-        $expectedArgs = @("a b", 'say "hi"', "a&b|c", "áéñ-ú", "%PATH%", '$HOME', "back\slash", "trail\", "comilla'simple", "")
-        $pyArgs = @()
-        if ($pythonInfo.Prefix) { $pyArgs += $pythonInfo.Prefix }
-        $pyArgs += @($echoScript, $argvOut) + $expectedArgs
-        $res13 = Invoke-TestProc -Name "t13" -FilePath ([string]$pythonInfo.Exe) -Arguments $pyArgs
-        $ok13 = $false
-        $detail13 = "sin salida argv"
-        if (Test-Path -LiteralPath $argvOut -PathType Leaf) {
-            $parsed = @(Get-Content -LiteralPath $argvOut -Raw -Encoding UTF8 | ConvertFrom-Json)
-            $detail13 = "recibidos=" + ($parsed -join " | ")
-            if ($parsed.Count -eq $expectedArgs.Count) {
-                $ok13 = $true
-                for ($i = 0; $i -lt $expectedArgs.Count; $i++) {
-                    if ([string]$parsed[$i] -ne [string]$expectedArgs[$i]) { $ok13 = $false }
-                }
-            }
+
+        $expected13 = New-Object System.Collections.Generic.List[string]
+        foreach ($caseArg in @(
+            "normal", "a b", "a  b   c", " leading", "trailing ", "",
+            'say "hi"', "comilla'simple", "back\slash", "a\\b\\\\c",
+            "trail\", "C:\Program Files\Epic Games\UE_5.4",
+            "C:\Program Files\Epic Games\UE_5.4\",
+            "C:\GameDev\BlackVeil\BlackVeil.uproject",
+            "-Project=C:\GameDev\BlackVeil\BlackVeil.uproject",
+            "-Project=C:\My Games\Black Veil\BlackVeil.uproject",
+            "áéñ-ú", "Configuración del daño",
+            "a&b", "a|b", "100%", "%PATH%", "func(x)", "key=value",
+            "-unattended",
+            "-archivedirectory=C:\GameDev\BlackVeilBuilds\Staging\Archive",
+            "-archivedirectory=C:\Users\Some User\Builds\Archive",
+            'a\"b', 'x\\"y', '"borde\', 'final\\"',
+            "con`ttab", '$HOME',
+            'mezcla "con\barra" final\'
+        )) { [void]$expected13.Add([string]$caseArg) }
+
+        $argvOut = Join-Path $tmpBase "argv_out13.json"
+        $nativeArgs = New-Object System.Collections.Generic.List[string]
+        if ($pythonInfo.Prefix) { foreach ($prefixArg in @($pythonInfo.Prefix)) { [void]$nativeArgs.Add([string]$prefixArg) } }
+        [void]$nativeArgs.Add($echoScript)
+        [void]$nativeArgs.Add($argvOut)
+        foreach ($caseArg in $expected13) { [void]$nativeArgs.Add($caseArg) }
+        $res13 = Invoke-TestProc -Name "t13" -FilePath ([string]$pythonInfo.Exe) -Arguments ([string[]]$nativeArgs.ToArray())
+        $ok13 = Test-BVProcessSucceeded -Result $res13
+        $detailParts = New-Object System.Collections.Generic.List[string]
+        if (-not (Test-Path -LiteralPath $argvOut -PathType Leaf)) {
+            $ok13 = $false
+            [void]$detailParts.Add("TEST=13 PHASE=native RESULT=FAIL no se genero el JSON de argv")
+        } else {
+            $cmp13 = Compare-BVArgv -Expected $expected13 -Received (Read-BVArgvJson -Path $argvOut) -Tag "native"
+            if (-not $cmp13.Pass) { $ok13 = $false }
+            [void]$detailParts.Add("native: " + $cmp13.Detail)
         }
-        $ok13 = $ok13 -and (Test-BVProcessSucceeded -Result $res13)
-        Add-BVRunnerResult -Name "argumentos con espacios/comillas/especiales (test 13)" -Pass $ok13 -Detail ("exit=$($res13.ExitCode) $detail13")
+
+        # Fase .bat: subconjunto realista para la cadena cmd.exe -> .bat ->
+        # python. Los valores que cmd.exe expande o interpreta (%PATH%, &,
+        # |, argumento vacio) los cubre la fase nativa; aqui se verifica
+        # que la construccion de comillas no produce dobles escapes con
+        # rutas reales (espacios en "Program Files", barra final).
+        $batDir = Join-Path $tmpBase "bv bat dir con espacios"
+        New-Item -ItemType Directory -Force -Path $batDir | Out-Null
+        $batEcho = Join-Path $batDir "echo.py"
+        @(
+            "import json, sys",
+            "out = sys.argv[1]",
+            "with open(out, 'w', encoding='utf-8') as fh:",
+            "    json.dump(sys.argv[2:], fh, ensure_ascii=False)"
+        ) | Set-Content -LiteralPath $batEcho -Encoding UTF8
+        $batOut = Join-Path $batDir "argv_out.json"
+        if (Test-Path -LiteralPath $batOut -PathType Leaf) { Remove-Item -LiteralPath $batOut -Force }
+        $fakeBat = Join-Path $batDir "fake_build.bat"
+        $pyPrefixText = ""
+        if ($pythonInfo.Prefix) { $pyPrefixText = (@($pythonInfo.Prefix) -join " ") + " " }
+        $batContent = "@echo off`r`n`"" + [string]$pythonInfo.Exe + "`" " + $pyPrefixText + "`"%~dp0echo.py`" `"%~dp0argv_out.json`" %*`r`n"
+        [System.IO.File]::WriteAllText($fakeBat, $batContent, (New-Object System.Text.UTF8Encoding -ArgumentList $false))
+        $expected13Bat = New-Object System.Collections.Generic.List[string]
+        foreach ($caseArg in @(
+            "normal",
+            "C:\Program Files\Epic Games\UE_5.4",
+            "C:\Program Files\Epic Games\UE_5.4\",
+            "-Project=C:\GameDev\BlackVeil\BlackVeil.uproject",
+            "-archivedirectory=C:\Users\Some User\Builds\Archive"
+        )) { [void]$expected13Bat.Add([string]$caseArg) }
+        $cmdExe13 = Join-Path $env:SystemRoot "System32\cmd.exe"
+        $quoted13 = @($expected13Bat | ForEach-Object { Format-BVProcessArgument -Argument ([string]$_) })
+        $raw13 = '/c ""' + $fakeBat + '" ' + ($quoted13 -join ' ')
+        $res13Bat = Invoke-BVExternalProcess -FilePath $cmdExe13 -RawArguments $raw13 `
+            -StdoutLogFile (Join-Path $tmpLogs "t13bat.out.log") -StderrLogFile (Join-Path $tmpLogs "t13bat.err.log") `
+            -Label "t13bat (cmd/bat sintetico)" -WorkingDirectory $batDir -TimeoutSeconds 120 -Quiet -NoTail -HeartbeatSeconds 0
+        if (-not (Test-BVProcessSucceeded -Result $res13Bat)) { $ok13 = $false }
+        if (-not (Test-Path -LiteralPath $batOut -PathType Leaf)) {
+            $ok13 = $false
+            [void]$detailParts.Add("TEST=13 PHASE=bat RESULT=FAIL no se genero argv_out.json exit=$($res13Bat.ExitCode)")
+        } else {
+            $cmp13Bat = Compare-BVArgv -Expected $expected13Bat -Received (Read-BVArgvJson -Path $batOut) -Tag "bat"
+            if (-not $cmp13Bat.Pass) { $ok13 = $false }
+            [void]$detailParts.Add("bat: " + $cmp13Bat.Detail)
+        }
+        Add-BVRunnerResult -Name "argumentos con espacios/comillas/especiales (test 13)" -Pass $ok13 `
+            -Detail ("exit=$($res13.ExitCode)/$($res13Bat.ExitCode) " + ($detailParts -join "; "))
     } catch {
         Add-BVRunnerResult -Name "argumentos con espacios/comillas/especiales (test 13)" -Pass $false -Detail ("excepcion: " + $_.Exception.Message)
     }

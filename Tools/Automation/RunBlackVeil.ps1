@@ -86,11 +86,37 @@ if ($SelfTest) {
         exit 2
     }
     Write-Host "=== BLACK VEIL - Self-test del ejecutor de procesos (RunId $runId) ===" -ForegroundColor Cyan
+    $selfOutLog = Join-Path $logsDir "run-selftest-${runStamp}.log"
+    $selfErrLog = Join-Path $logsDir "run-selftest-${runStamp}.stderr.log"
     $selfRes = Invoke-BVExternalProcess -FilePath $psExe `
         -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $runnerTestScript, "-ProjectRoot", $root) `
-        -StdoutLogFile (Join-Path $logsDir "run-selftest-${runStamp}.log") `
-        -StderrLogFile (Join-Path $logsDir "run-selftest-${runStamp}.stderr.log") `
+        -StdoutLogFile $selfOutLog `
+        -StderrLogFile $selfErrLog `
         -Label "TestProcessRunner (completo)" -WorkingDirectory $root -TimeoutSeconds 1800
+    # HOTFIX 014: mostrar el veredicto por prueba en esta misma consola,
+    # leido del log ya capturado (no se toca el objeto de retorno del
+    # ejecutor). Cada linea [NN/20] va seguida de su detalle indentado.
+    Write-Host ""
+    Write-Host "=== Resultados TestProcessRunner (veredicto por prueba) ===" -ForegroundColor Cyan
+    if (Test-Path -LiteralPath $selfOutLog -PathType Leaf) {
+        $selfLines = [System.IO.File]::ReadAllLines($selfOutLog, [System.Text.Encoding]::UTF8)
+        $shownCount = 0
+        for ($lineIndex = 0; $lineIndex -lt $selfLines.Count; $lineIndex++) {
+            $selfLine = [string]$selfLines[$lineIndex]
+            if ($selfLine -match '^\[\d{2}/20\]') {
+                Write-Host $selfLine
+                $shownCount++
+                if ($lineIndex + 1 -lt $selfLines.Count -and ([string]$selfLines[$lineIndex + 1]) -match '^    ') {
+                    Write-Host ([string]$selfLines[$lineIndex + 1])
+                }
+            } elseif ($selfLine -match '^TESTS=' -or $selfLine -match 'ARGUMENT_INDEX=') {
+                Write-Host $selfLine
+            }
+        }
+        if ($shownCount -eq 0) {
+            Write-Host "[BV] (sin lineas de resultado en $selfOutLog; revisalo directamente)" -ForegroundColor Yellow
+        }
+    }
     Exit-WithProcessResult -Result $selfRes -What "TestProcessRunner"
 }
 
