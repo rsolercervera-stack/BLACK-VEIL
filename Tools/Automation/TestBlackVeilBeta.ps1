@@ -313,6 +313,110 @@ function Invoke-BVSelfTest {
         $emptyExeResult = Test-BVPackageStructure -Root $emptyExePkg -WithBuildInfo $false -ExpectedProfile "" -Engine ""
         $exeCheck = @($emptyExeResult.Checks | Where-Object { $_.Name -eq "ExeRaiz" }) | Select-Object -First 1
         Add-SelfTest "ExeVacioRechazado" (($null -ne $exeCheck) -and $exeCheck.Status -eq "FAIL") "exe de 0 bytes"
+
+        # HOTFIX 015: las cadenas REALES de Build.bat/RunUAT.bat a traves de
+        # cmd.exe real y el mismo Invoke-BVExternalProcess -RawArguments que
+        # usa la beta (nada de vias paralelas). Los .bat sinteticos viven en
+        # una ruta de motor con espacios y reenvian %* a un eco Python que
+        # escribe sys.argv[1:] en JSON; se comparan los argumentos recibidos
+        # (numero, orden y valor exactos), nunca solo el codigo de salida.
+        try {
+            $pythonForBat = Find-BVPython
+            if (-not $pythonForBat) { throw "python no encontrado para la prueba .bat" }
+            $fakeEngineBat = Join-Path $tempRoot "Fake Unreal Engine 5.4"
+            $batchDir = Join-Path $fakeEngineBat "Engine\Build\BatchFiles"
+            New-Item -ItemType Directory -Force -Path $batchDir | Out-Null
+            $echoScriptBat = Join-Path $batchDir "echo.py"
+            @(
+                "import json, sys",
+                "out = sys.argv[1]",
+                "with open(out, 'w', encoding='utf-8') as fh:",
+                "    json.dump(sys.argv[2:], fh, ensure_ascii=False)"
+            ) | Set-Content -LiteralPath $echoScriptBat -Encoding UTF8
+            $batPrefixText = ""
+            if ($pythonForBat.Prefix) { $batPrefixText = (@($pythonForBat.Prefix) -join " ") + " " }
+            $fakeBatContent = "@echo off`r`n`"" + [string]$pythonForBat.Exe + "`" " + $batPrefixText + "`"%~dp0echo.py`" `"%~dp0%~n0.out.json`" %*`r`n"
+            [System.IO.File]::WriteAllText((Join-Path $batchDir "Build.bat"), $fakeBatContent, (New-Object System.Text.UTF8Encoding -ArgumentList $false))
+            [System.IO.File]::WriteAllText((Join-Path $batchDir "RunUAT.bat"), $fakeBatContent, (New-Object System.Text.UTF8Encoding -ArgumentList $false))
+            $cmdExeBat = Join-Path $sysRoot "System32\cmd.exe"
+            $batWorkDir = Join-Path $tempRoot "batwork"
+            New-Item -ItemType Directory -Force -Path $batWorkDir | Out-Null
+
+            function Invoke-BVFakeBatchCheck {
+                param([string]$RawArguments, [string]$OutJsonName, [string[]]$ExpectedArgs, [string]$WorkDir, [string]$Tag)
+                $outJson = Join-Path $batchDir $OutJsonName
+                if (Test-Path -LiteralPath $outJson -PathType Leaf) { Remove-Item -LiteralPath $outJson -Force }
+                $logOut = Join-Path $WorkDir ($Tag + ".out.log")
+                $resBat = Invoke-BVExternalProcess -FilePath $cmdExeBat -RawArguments $RawArguments `
+                    -StdoutLogFile $logOut -StderrLogFile ($logOut + ".stderr.log") `
+                    -Label ("selftest-bat-" + $Tag) -WorkingDirectory $WorkDir -TimeoutSeconds 120 -Quiet -NoTail -HeartbeatSeconds 0
+                if (-not (Test-Path -LiteralPath $outJson -PathType Leaf)) {
+                    return [pscustomobject]@{ Pass = $false; Detail = ("sin JSON de salida (exit={0})" -f $resBat.ExitCode) }
+                }
+                $rawJson = [System.IO.File]::ReadAllText($outJson, [System.Text.Encoding]::UTF8)
+                $parsedBat = $rawJson | ConvertFrom-Json
+                $receivedBat = New-Object System.Collections.Generic.List[object]
+                if ($parsedBat -is [System.Array]) { foreach ($itemBat in $parsedBat) { [void]$receivedBat.Add($itemBat) } }
+                elseif ($null -ne $parsedBat) { [void]$receivedBat.Add($parsedBat) }
+                $detailBat = ""
+                $passBat = (Test-BVProcessSucceeded -Result $resBat) -and ($receivedBat.Count -eq $ExpectedArgs.Count)
+                if ($passBat) {
+                    for ($bi = 0; $bi -lt $ExpectedArgs.Count; $bi++) {
+                        if (-not [string]::Equals([string]$ExpectedArgs[$bi], [string]$receivedBat[$bi], [System.StringComparison]::Ordinal)) {
+                            $passBat = $false
+                            $detailBat = ("arg[{0}] EXPECTED={1} ACTUAL={2}" -f $bi, ([string]$ExpectedArgs[$bi] | ConvertTo-Json -Compress), ([string]$receivedBat[$bi] | ConvertTo-Json -Compress))
+                            break
+                        }
+                    }
+                }
+                if (-not $detailBat) { $detailBat = ("count={0} exacto" -f $receivedBat.Count) }
+                return [pscustomobject]@{ Pass = [bool]$passBat; Detail = $detailBat }
+            }
+
+            $projNormal = "C:\GameDev\BlackVeil\BlackVeil.uproject"
+            $rawBuildA = Get-BVBuildBatRawArguments -EngineRoot $fakeEngineBat -TargetName "BlackVeil" -Configuration "Development" -ProjectPath $projNormal -AdditionalArguments @("-WaitMutex", "-NoHotReload", "-MaxParallelActions=3")
+            $checkA = Invoke-BVFakeBatchCheck -RawArguments $rawBuildA -OutJsonName "Build.out.json" -ExpectedArgs @("BlackVeil", "Win64", "Development", ("-Project=" + $projNormal), "-WaitMutex", "-NoHotReload", "-MaxParallelActions=3") -WorkDir $batWorkDir -Tag "A"
+            Add-SelfTest "CmdBat_BuildBat_Real" $checkA.Pass $checkA.Detail
+
+            $projSpaced = "C:\Game Dev\Black Veil\BlackVeil.uproject"
+            $rawBuildB = Get-BVBuildBatRawArguments -EngineRoot $fakeEngineBat -TargetName "BlackVeil" -Configuration "Development" -ProjectPath $projSpaced -AdditionalArguments @("-WaitMutex", "-NoHotReload", "-MaxParallelActions=3")
+            $checkB = Invoke-BVFakeBatchCheck -RawArguments $rawBuildB -OutJsonName "Build.out.json" -ExpectedArgs @("BlackVeil", "Win64", "Development", ("-Project=" + $projSpaced), "-WaitMutex", "-NoHotReload", "-MaxParallelActions=3") -WorkDir $batWorkDir -Tag "B"
+            Add-SelfTest "CmdBat_BuildBat_RutaEspacios" $checkB.Pass $checkB.Detail
+
+            $archiveSpaced = "C:\GameDev\BlackVeilBuilds\Staging\BV-BETA-TEST\Archive Dir"
+            $rawCookC = Get-BVRunUatCookRawArguments -EngineRoot $fakeEngineBat -ProjectPath $projNormal -Configuration "Development" -ArchiveDirectory $archiveSpaced
+            $checkC = Invoke-BVFakeBatchCheck -RawArguments $rawCookC -OutJsonName "RunUAT.out.json" -ExpectedArgs @("BuildCookRun", ("-project=" + $projNormal), "-platform=Win64", "-clientconfig=Development", "-cook", "-stage", "-pak", "-archive", ("-archivedirectory=" + $archiveSpaced), "-unattended", "-nopause") -WorkDir $batWorkDir -Tag "C"
+            Add-SelfTest "CmdBat_RunUatCook_Real" $checkC.Pass $checkC.Detail
+
+            # D (control negativo): la construccion antigua (sin /s ni comilla
+            # exterior final) debe ser DETECTADA como fusion de argumentos;
+            # si esta prueba pasara sin detectar nada, A-C no valen nada.
+            $fakeBuildBatPath = Join-Path $batchDir "Build.bat"
+            $rawOldD = '/c ""' + $fakeBuildBatPath + '" BlackVeil Win64 Development "-Project=' + $projNormal + '" -WaitMutex -NoHotReload -MaxParallelActions=3'
+            $outJsonD = Join-Path $batchDir "Build.out.json"
+            if (Test-Path -LiteralPath $outJsonD -PathType Leaf) { Remove-Item -LiteralPath $outJsonD -Force }
+            $logOutD = Join-Path $batWorkDir "D.out.log"
+            $resD = Invoke-BVExternalProcess -FilePath $cmdExeBat -RawArguments $rawOldD `
+                -StdoutLogFile $logOutD -StderrLogFile ($logOutD + ".stderr.log") `
+                -Label "selftest-bat-D-antigua" -WorkingDirectory $batWorkDir -TimeoutSeconds 120 -Quiet -NoTail -HeartbeatSeconds 0
+            $detectedD = $false
+            $detailD = "sin JSON de salida"
+            if (Test-Path -LiteralPath $outJsonD -PathType Leaf) {
+                $parsedD = ([System.IO.File]::ReadAllText($outJsonD, [System.Text.Encoding]::UTF8) | ConvertFrom-Json)
+                $receivedD = @()
+                if ($parsedD -is [System.Array]) { $receivedD = @($parsedD) }
+                elseif ($null -ne $parsedD) { $receivedD = @($parsedD) }
+                $detailD = ("recibidos={0}" -f $receivedD.Count)
+                if ($receivedD.Count -ne 7) { $detectedD = $true }
+                elseif ([string]$receivedD[3] -like "*-WaitMutex*") { $detectedD = $true }
+            }
+            Add-SelfTest "CmdBat_FormaAntiguaDetectada" $detectedD $detailD
+        } catch {
+            foreach ($batCheckName in @("CmdBat_BuildBat_Real", "CmdBat_BuildBat_RutaEspacios", "CmdBat_RunUatCook_Real", "CmdBat_FormaAntiguaDetectada")) {
+                $alreadyAdded = @($results | Where-Object { $_.Name -eq $batCheckName }).Count -gt 0
+                if (-not $alreadyAdded) { Add-SelfTest $batCheckName $false ("excepcion: " + $_.Exception.Message) }
+            }
+        }
     } finally {
         $normalizedTemp = (Get-BVNormalizedPath $tempRoot)
         $normalizedBase = (Get-BVNormalizedPath $tempBase)

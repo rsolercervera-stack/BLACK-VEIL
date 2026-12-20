@@ -144,6 +144,10 @@ function Write-BetaDiagnostic {
         [string]$NativeCodeText = "UNAVAILABLE"
     )
     $categories = @(
+        @{ Id = "PROYECTO_NO_ENCONTRADO"; Pattern = "Unable to find project|Project file not found|Missing project argument|Failed to load project|Couldn't find target|Unable to find target"; Recovery = "UnrealBuildTool no encuentra el proyecto o el target: verifica que -Project apunte a BlackVeil.uproject existente y que el target exista (BlackVeil/BlackVeilEditor). Reintenta con -Resume." },
+        @{ Id = "COMPILACION_UBT"; Pattern = "BuildException:|UnrealBuildTool failed|Unable to instantiate module|Missing precompiled manifest|non-redistributable|Unable to find plugin|Unable to find module|Expecting to find a type|RulesError|CompilationResultException|No valid SDK|No compiler was found"; Recovery = "Fallo de UnrealBuildTool (reglas o modulos): lee la primera linea BuildException del log indicado; si nombra un modulo, revisa dependencias en los Build.cs/targets correspondientes." },
+        @{ Id = "ARGUMENTO_INVALIDO"; Pattern = "Invalid argument|Unknown argument|Missing executable"; Recovery = "Argumento invalido o ejecutable ausente en la linea de comandos: revisa comillas y rutas con espacios (generador compartido de cmd.exe, HOTFIX 015)." },
+        @{ Id = "UAT_SALIDA_DISTINTA_DE_CERO"; Pattern = "AutomationTool exiting with ExitCode=(?!0(\D|$))|UnrealBuildTool exited with ExitCode=(?!0(\D|$))"; Recovery = "RunUAT/UnrealBuildTool termino con codigo distinto de cero: busca el primer error real en el log de esta corrida; el codigo final por si solo no dice la causa." },
         @{ Id = "ESPACIO_INSUFICIENTE"; Pattern = "not enough space|insufficient space|There is not enough|No space left|ERROR.*space.*disk"; Recovery = "Libera espacio en el volumen de salida/proyecto o elige otro -OutputRoot con al menos MinFreeSpaceGB libres y reintenta." },
         @{ Id = "COMPILACION"; Pattern = "error C\d+|error CS\d+|fatal error|error LNK|LINK :|UnrealBuildTool.*(error|Error)"; Recovery = "Corrige el primer error de compilacion indicado y vuelve a ejecutar el mismo comando (la compilacion incremental reutiliza lo ya hecho)." },
         @{ Id = "COCINA_O_ASSET_AUSENTE"; Pattern = "Failed to cook|Cooker.*(Error|error)|missing package|Couldn.t find file|Failed to load.*\/Game\/|does not exist.*\.umap"; Recovery = "Falta un asset en el proyecto: genera/prepara el contenido (Tools\Automation\RunBlackVeil.ps1 -PrepareContent) y reintenta con -Resume." },
@@ -159,6 +163,35 @@ function Write-BetaDiagnostic {
     $firstLine = ""
     $firstLogName = ""
 
+    # HOTFIX 015: firma exacta del defecto de delimitacion cmd.exe /c: un
+    # valor -Project "...uproject -WaitMutex ..." (flags pegados dentro del
+    # propio nombre entrecomillado). Se busca solo en logs de ESTA corrida.
+    $malformedProjectPath = ""
+    $malformedCandidate = ""
+    foreach ($scanLogFile in $LogFiles) {
+        if (-not $scanLogFile -or -not (Test-Path -LiteralPath $scanLogFile -PathType Leaf)) { continue }
+        $scanText = ""
+        try { $scanText = [System.IO.File]::ReadAllText($scanLogFile, [System.Text.Encoding]::UTF8) } catch { $scanText = "" }
+        if (-not $scanText) { continue }
+        $projectMatch = [regex]::Match($scanText, "Unable to find project\s+'([^']+)'")
+        if ($projectMatch.Success) {
+            $candidateProject = $projectMatch.Groups[1].Value
+            if ($candidateProject -match '\.uproject\s+-\w') {
+                $malformedCandidate = $candidateProject
+                $malformedProjectPath = $candidateProject.Substring(0, $candidateProject.IndexOf(".uproject") + 9)
+                $firstLogName = Split-Path $scanLogFile -Leaf
+                break
+            }
+        }
+    }
+    if ($malformedProjectPath) {
+        $foundId = "PROJECT_ARGUMENT_MALFORMED"
+        $foundRecovery = "El argumento -Project llego con flags posteriores pegados (delimitacion incorrecta de cmd.exe /c). El generador compartido Get-BVCmdBatchRawArguments ya emite /d /s /c con comillas exteriores cerradas (HOTFIX 015): actualiza el repo y reintenta con -Resume."
+        $firstLine = "Unable to find project '" + $malformedCandidate + "'"
+        if ($firstLine.Length -gt 300) { $firstLine = $firstLine.Substring(0, 300) }
+    }
+
+    if (-not $malformedProjectPath) {
     foreach ($logFile in $LogFiles) {
         if (-not $logFile -or -not (Test-Path -LiteralPath $logFile -PathType Leaf)) { continue }
         $lines = @(Get-Content -LiteralPath $logFile -ErrorAction SilentlyContinue)
@@ -180,6 +213,7 @@ function Write-BetaDiagnostic {
         }
         if ($hit) { break }
     }
+    }
 
     $diagnostic = [pscustomobject][ordered]@{
         RunId = $script:RunId
@@ -191,6 +225,11 @@ function Write-BetaDiagnostic {
         LogFile = $firstLogName
         Recovery = $foundRecovery
         GeneratedUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    }
+    if ($malformedProjectPath) {
+        $diagnostic | Add-Member -NotePropertyName Stage -NotePropertyValue $PhaseLabel
+        $diagnostic | Add-Member -NotePropertyName Cause -NotePropertyValue "Project argument contains subsequent command flags"
+        $diagnostic | Add-Member -NotePropertyName ProjectPath -NotePropertyValue $malformedProjectPath
     }
 
     $toolsLogs = Join-Path $script:ProjectRootFull "Tools\Logs"
@@ -207,12 +246,18 @@ function Write-BetaDiagnostic {
         "Log: $($diagnostic.LogFile)",
         "Recuperacion: $($diagnostic.Recovery)"
     )
+    if ($malformedProjectPath) {
+        $txtLines += "Etapa: $($diagnostic.Stage)"
+        $txtLines += "Causa: $($diagnostic.Cause)"
+        $txtLines += "Ruta del proyecto: $($diagnostic.ProjectPath)"
+    }
     try { Set-Content -LiteralPath (Join-Path $toolsLogs "BV_LastBetaDiagnostic.txt") -Value ($txtLines -join "`r`n") -Encoding UTF8 } catch { }
     if ($script:ReportsDir) {
         try { Set-Content -LiteralPath (Join-Path $script:ReportsDir "$($script:RunId)-diagnostic.json") -Value $jsonText -Encoding UTF8 } catch { }
     }
     Write-Host ""
     Write-Host "DIAGNOSTICO: categoria=$foundId fase=$PhaseLabel" -ForegroundColor Yellow
+    if ($malformedProjectPath) { Write-Host "  PROJECT_PATH=$malformedProjectPath" -ForegroundColor Yellow }
     if ($firstLine) { Write-Host "  Primer error: $firstLine" -ForegroundColor Yellow }
     Write-Host "  Recuperacion: $foundRecovery" -ForegroundColor Yellow
     return $diagnostic
@@ -720,8 +765,6 @@ try {
 
     # ------------------------------------------------------------------
     $cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
-    $buildBat = Join-Path $script:EngineRootFull "Engine\Build\BatchFiles\Build.bat"
-    $runUat = Join-Path $script:EngineRootFull "Engine\Build\BatchFiles\RunUAT.bat"
 
     Start-BVPhase 6 "Compilacion (BlackVeil Win64 $Configuration)"
     $skipCompile = $false
@@ -740,7 +783,7 @@ try {
     } else {
         [void](Assert-BVFreeSpace -Context "compilacion" -RequiredOutputGB $MinFreeSpaceGB -RequiredRepoGB $MinFreeSpaceGB)
         $buildLog = Join-Path $script:ReportsDir "$($script:RunId)-build.log"
-        $buildRaw = '/c ""' + $buildBat + '" BlackVeil Win64 ' + $Configuration + ' "-Project=' + $uproject + '" -WaitMutex -NoHotReload -MaxParallelActions=3'
+        $buildRaw = Get-BVBuildBatRawArguments -EngineRoot $script:EngineRootFull -TargetName "BlackVeil" -Configuration $Configuration -ProjectPath $uproject -AdditionalArguments @("-WaitMutex", "-NoHotReload", "-MaxParallelActions=3")
         $buildRes = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $buildRaw `
             -StdoutLogFile $buildLog -StderrLogFile ($buildLog + ".stderr.log") `
             -Label "Build.bat BlackVeil ($Configuration)" -WorkingDirectory $script:ProjectRootFull -TimeoutSeconds 7200
@@ -782,9 +825,34 @@ try {
         $script:PackageExitText = "SKIPPED"
         Complete-BVPhase "SKIPPED" "-Resume: paquete previo en staging reutilizado"
     } else {
+        # HOTFIX 015 (seccion 8): cocinar exige el target Editor actualizado
+        # (recoge los modulos runtime nuevos, p. ej. los widgets de la
+        # Session 004). Si esta desactualizado se compila antes de cocinar;
+        # con -PackageOnly no se compila nada y se falla con instrucciones.
+        $editorFresh = Test-BVEditorTargetFresh -ProjectRoot $script:ProjectRootFull
+        if (-not $editorFresh.Fresh) {
+            if ($PackageOnly) {
+                Fail-Beta ("El target Editor esta desactualizado ({0}) y -PackageOnly no compila: ejecuta sin -PackageOnly (se compilara el Editor antes de cocinar) o usa Tools\Build\BuildEditor.ps1." -f $editorFresh.Reason) 1 "CompileEditor" "Compilacion (Editor)"
+            }
+            Write-Host "  [BV] Target Editor desactualizado: $($editorFresh.Reason). Compilando BlackVeilEditor (Development) antes de cocinar..." -ForegroundColor Yellow
+            $editorBuildLog = Join-Path $script:ReportsDir "$($script:RunId)-editorbuild.log"
+            $editorRaw = Get-BVBuildBatRawArguments -EngineRoot $script:EngineRootFull -TargetName "BlackVeilEditor" -Configuration "Development" -ProjectPath $uproject -AdditionalArguments @("-WaitMutex", "-NoHotReload", "-MaxParallelActions=3")
+            $editorRes = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $editorRaw `
+                -StdoutLogFile $editorBuildLog -StderrLogFile ($editorBuildLog + ".stderr.log") `
+                -Label "Build.bat BlackVeilEditor (Development)" -WorkingDirectory $script:ProjectRootFull -TimeoutSeconds 7200
+            $script:CurrentPhaseLogs = @($editorBuildLog, ($editorBuildLog + ".stderr.log"))
+            if (-not (Test-BVProcessSucceeded -Result $editorRes)) {
+                $editorCode = 1
+                if ($editorRes.ExitCodeAvailable) { $editorCode = [int]$editorRes.ExitCode }
+                Fail-Beta "La compilacion del target Editor (necesaria antes de cocinar) fallo. Ver $editorBuildLog." $editorCode "CompileEditor" "Compilacion (Editor)"
+            }
+            Write-Host "  [BV] Target Editor compilado y actualizado (ver $editorBuildLog)." -ForegroundColor Green
+        } else {
+            Write-Host "  [BV] Target Editor al dia (sin recompilar): $($editorFresh.Reason)" -ForegroundColor DarkGray
+        }
         New-Item -ItemType Directory -Force -Path $script:ArchiveDir | Out-Null
         $cookLog = Join-Path $script:ReportsDir "$($script:RunId)-cookpackage.log"
-        $cookRaw = '/c ""' + $runUat + '" BuildCookRun "-project=' + $uproject + '" -platform=Win64 "-clientconfig=' + $Configuration + '" -cook -stage -pak -archive "-archivedirectory=' + $script:ArchiveDir + '" -unattended -nopause'
+        $cookRaw = Get-BVRunUatCookRawArguments -EngineRoot $script:EngineRootFull -ProjectPath $uproject -Configuration $Configuration -ArchiveDirectory $script:ArchiveDir
         $cookRes = Invoke-BVExternalProcess -FilePath $cmdExe -RawArguments $cookRaw `
             -StdoutLogFile $cookLog -StderrLogFile ($cookLog + ".stderr.log") `
             -Label "RunUAT BuildCookRun (cook+stage+pak+archive)" -WorkingDirectory $script:ProjectRootFull -TimeoutSeconds 14400
