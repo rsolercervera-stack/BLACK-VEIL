@@ -167,3 +167,16 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
   estatico lo vigila (85 checks). Los materiales MI ausentes ya no fallan en
   silencio: Warning con ruta y fallback al material por defecto. Persiste el
   riesgo general de la primera compilacion/enlace/cook completos en el PC.
+
+- **HOTFIX 019 (corregidos en codigo los errores UMG de compilacion):** los
+  tres widgets del front-end no compilaban en UE 5.4.4 por (A) `SetIsFocusable`
+  inexistente en componentes (-&gt; propiedad `IsFocusable`), (B) colisiones de
+  namespaces anonimos en unity build (-&gt; namespaces con nombre por widget +
+  renombres en Loading/DeveloperMenu), (C) `AddUObject` en delegados dinamicos
+  UMG (-&gt; `AddDynamic` + `UFUNCTION` en los 17 handlers de Settings), (D)
+  comillas sin escapar en dos TEXT, (E) local `Slot` que ocultaba
+  `UWidget::Slot`, (F) firma `BuildInfoPanel` con punteros crudos por referencia
+  (-&gt; `TObjectPtr&`) y (G) `TSharedRef` en Deserialize JSON (-&gt; `TSharedPtr`).
+  Validador estatico con 3 checks nuevos (85 -&gt; 88). Pendiente de confirmacion
+  recompilando en el PC; pueden quedar errores de enlace/cook de la primera
+  build completa.

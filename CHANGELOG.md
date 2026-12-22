@@ -2,6 +2,24 @@
 
 Formato: cambios reales por versión (sin fechas de finalización falsas). Las entradas describen código presente en el repositorio; la compilación UE se anota aparte cuando exista.
 
+## [Sin publicar] — HOTFIX 019 (2026-12-21): errores de compilacion UMG en UE 5.4.4 (A-G)
+
+La compilacion del editor (`BlackVeilEditor Win64 Development`) fallo en los tres widgets del front-end con siete grupos de errores. Sin cambios de gameplay, armas, fisicas, assets ni mapas.
+
+### Correcciones por grupo
+
+- **A (C2039) `SetIsFocusable` en componentes:** UButton/UCheckBox/UComboBoxString/USlider no tienen ese metodo en 5.4.4. Las 7 llamadas (MainMenu x2, PauseMenu x1, Settings x4) pasan a la propiedad `IsFocusable = true`.
+- **B (C2374) redefiniciones en unity build:** las constantes `Bv*` y helpers (`ConfigureSlot`, `StyleButton`...) vivian en namespaces anonimos identicos en Main/Pause/Settings y colisionaban al fusionar UBT las unidades. Ahora cada widget tiene su namespace con nombre (`BVMainMenuWidgetPrivate`, `BVPauseMenuWidgetPrivate`, `BVSettingsWidgetPrivate`) y los usos externos van cualificados. Extras de la misma clase: helpers de Loading renombrados (`ConfigureLoadingFullSlot/CenteredSlot`, colisionaban con Settings) y `GetDevTools` de BVDeveloperMenuWidget renombrado a `GetDevToolsForWidget` (mismo nombre que el de BVPlayerController).
+- **C (C2039) `AddUObject` en delegados dinamicos UMG:** los 17 bindings de combo/checkbox/slider de Settings pasan a `AddDynamic` y sus 17 handlers llevan ahora `UFUNCTION()` en el header. Firmas reales de 5.4.4 conservadas (`FString+ESelectInfo::Type`, `ECheckBoxState`, `float`); el `AddUObject` del subsistema de ajustes (delegado no dinamico) se mantiene.
+- **D (C3688/C2660) comillas sin escapar:** `"AUTO"` en BVSettingsWidget y `"Operacion Medianoche"` en BVMainMenuWidget escapadas como `\"`.
+- **E (C4458) sombra `Slot`:** la local de BVMainMenuWidget pasa a `CanvasSlot`.
+- **F (C2664) `BuildInfoPanel`:** la firma pasa a `TObjectPtr<UCanvasPanel>&` / `TObjectPtr<UButton>&` (los llamantes pasan miembros TObjectPtr); header y .cpp.
+- **G (C2672/C2248) JSON:** `TSharedRef<FJsonObject> Root` -> `TSharedPtr<FJsonObject> Root` (Deserialize toma `TSharedPtr&` y solo TSharedPtr tiene `IsValid()`).
+
+### Validador estatico
+
+Nuevo grupo `[UMG / unity build (HOTFIX 019)]` (3 checks): sin `->SetIsFocusable()`, sin `AddUObject` en delegados dinamicos UMG, sin simbolos duplicados en namespaces anonimos entre ficheros. Total 85 -> 88. Esto no sustituye la compilacion real en el PC: la prueba es recompilar `BlackVeilEditor`/`BlackVeil` tras actualizar.
+
 ## [Sin publicar] — HOTFIX 018 (2026-12-21): crash en runtime por FObjectFinder fuera de constructores
 
 El propietario ejecuto el editor en modo `-game` con una DLL anterior a los menus nuevos y el juego crasheo al equipar: assert `FObjectFinders can't be used outside of constructors to find /Engine/BasicShapes/Cylinder.Cylinder` (`UObjectGlobals.cpp:4576`), justo despues de cargar los DA de armas. Sin HOTFIX 017 en la rama (HEAD era HOTFIX 016); nada de 017 se revierte porque no hay commits suyos aqui.

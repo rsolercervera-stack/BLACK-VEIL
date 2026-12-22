@@ -410,6 +410,67 @@ def check_no_runtime_objectfinders():
     check(not bad_context, "FObjectFinder/FClassFinder solo dentro de constructores (fuera: %s)" % bad_context)
 
 
+def _anonymous_namespace_symbols(code):
+    """Top-level symbol names defined inside anonymous namespaces.
+
+    UBT unity builds merge several .cpp files into one translation unit,
+    so an anonymous-namespace symbol defined in two files becomes a
+    redefinition (HOTFIX 019 group B)."""
+    symbols = []
+    for m in re.finditer(r'namespace\s*\{', code):
+        brace = m.end() - 1
+        depth = 0
+        i = brace
+        while i < len(code):
+            ch = code[i]
+            if ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        block = code[brace:i + 1]
+        depth = 0
+        for line in block.split('\n'):
+            stripped = line.strip()
+            if depth == 1 and stripped and not stripped.startswith('//'):
+                mm = re.match(r'(?:const\s+|static\s+)?[\w:<>]+[\s&\*]+(\w+)\s*(?:\(|=|;)', stripped)
+                if mm and not re.match(r'(if|for|while|switch|return|else)\b', stripped):
+                    symbols.append(mm.group(1))
+            depth += line.count('{') - line.count('}')
+    return symbols
+
+
+def check_cpp_umg_unity():
+    """HOTFIX 019 regression guards for the UMG compile errors: no
+    SetIsFocusable() on components (UE 5.4.4 has no such method there),
+    no AddUObject on UMG dynamic multicast delegates (they require
+    AddDynamic + UFUNCTION), and no duplicate anonymous-namespace
+    symbols across module files (unity-build redefinitions)."""
+    print("[UMG / unity build (HOTFIX 019)]")
+    cpp_files = [f for f in (list(ROOT.rglob("*.cpp")) + list(ROOT.rglob("*.h")))
+                 if ".git" not in f.parts and "Intermediate" not in f.parts and "Binaries" not in f.parts]
+    bad_focus = []
+    bad_add = []
+    owners = {}
+    for path in cpp_files:
+        rel = str(path.relative_to(ROOT))
+        code = _strip_cpp_comments(read_text(path))
+        if re.search(r'->\s*SetIsFocusable\s*\(', code):
+            bad_focus.append(rel)
+        if re.search(r'\b(OnClicked|OnHovered|OnUnhovered|OnSelectionChanged|OnCheckStateChanged|OnValueChanged|OnTextChanged|OnTextCommitted)\s*\.\s*AddUObject\b', code):
+            bad_add.append(rel)
+        if path.suffix == '.cpp':
+            for name in _anonymous_namespace_symbols(code):
+                owners.setdefault(name, set()).add(rel)
+    duplicates = sorted("%s (%s)" % (name, ", ".join(sorted(files)))
+                        for name, files in owners.items() if len(files) > 1)
+    check(not bad_focus, "Sin ->SetIsFocusable() en componentes UMG (usar la propiedad IsFocusable): %s" % bad_focus)
+    check(not bad_add, "Sin AddUObject en delegados dinamicos UMG (usar AddDynamic + UFUNCTION): %s" % bad_add)
+    check(not duplicates, "Sin simbolos duplicados en namespaces anonimos (colision unity): %s" % duplicates)
+
+
 def check_build_files():
     print("[Build.cs / Target.cs]")
     build = read_text(ROOT / "Source/BlackVeil/BlackVeil.Build.cs") if (ROOT / "Source/BlackVeil/BlackVeil.Build.cs").exists() else ""
@@ -477,6 +538,7 @@ def main():
     check_no_placeholders()
     check_cpp_ue544_api()
     check_no_runtime_objectfinders()
+    check_cpp_umg_unity()
     check_build_files()
     check_config()
     check_python_scripts()
