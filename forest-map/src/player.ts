@@ -65,6 +65,10 @@ export class PlayerController {
   /** Weapon movement-speed multiplier (1 = none). Written by WeaponSystem. */
   moveSpeedMult = 1;
   fovBase = 72;
+  /** ADS sensitivity multiplier (1 = hip). Written by WeaponSystem. */
+  sensMult = 1;
+  /** Camera trauma 0..1 (explosions, near misses); decays in update. */
+  trauma = 0;
   private leanCur = 0;
   private slideTimer = 0;
   private staminaDelay = 0;
@@ -98,7 +102,7 @@ export class PlayerController {
 
     window.addEventListener('keydown', (ev) => {
       this.keys.add(ev.code);
-      if (ev.code === 'KeyF') this.fly = !this.fly;
+      if (ev.code === 'Backquote') this.fly = !this.fly; // F is inspect (Phase 5)
       if (ev.code === 'KeyL') {
         this.flashlightOn = !this.flashlightOn;
         this.flashlight.intensity = this.flashlightOn ? 120 : 0;
@@ -112,7 +116,7 @@ export class PlayerController {
     window.addEventListener('blur', () => this.keys.clear());
     document.addEventListener('mousemove', (ev) => {
       if (document.pointerLockElement !== this.dom) return;
-      const sens = 0.0022;
+      const sens = 0.0022 * this.sensMult;
       this.yaw -= ev.movementX * sens;
       this.pitch -= ev.movementY * sens;
       this.pitch = clamp(this.pitch, -1.45, 1.45);
@@ -134,6 +138,10 @@ export class PlayerController {
     this.sliding = false;
     this.leanCur = 0;
     this.syncCamera(0);
+  }
+
+  addTrauma(amount: number): void {
+    this.trauma = Math.min(1, this.trauma + Math.max(0, amount));
   }
 
   yawDeg(): number {
@@ -335,6 +343,7 @@ export class PlayerController {
       }
     }
     this.landDip += (0 - this.landDip) * Math.min(1, dt * 6);
+    if (this.trauma > 0) this.trauma = Math.max(0, this.trauma - dt * 0.55);
 
     void this.stepAcc;
     // lean (Q/E): smooth lateral peek with camera roll
@@ -355,7 +364,17 @@ export class PlayerController {
       this.feet.y + this.eyeHeight + bobY - this.landDip,
       this.feet.z + rz * leanOff,
     );
-    this.camera.rotation.set(this.pitch, this.yaw, bobRoll + this.landDip * 0.4 - this.leanCur * 0.085);
+    let shakePitch = 0;
+    let shakeYaw = 0;
+    let shakeRoll = 0;
+    if (this.trauma > 0.01) {
+      const now = performance.now() / 1000;
+      const sh = this.trauma * this.trauma;
+      shakePitch = Math.sin(now * 47.3) * 0.045 * sh;
+      shakeYaw = Math.sin(now * 39.7 + 1.7) * 0.04 * sh;
+      shakeRoll = Math.sin(now * 53.1 + 0.6) * 0.05 * sh;
+    }
+    this.camera.rotation.set(this.pitch + shakePitch, this.yaw + shakeYaw, bobRoll + this.landDip * 0.4 - this.leanCur * 0.085 + shakeRoll);
     // FOV: configurable base with sprint kick (hip only), scaled by weapon ADS zoom
     let targetFov = this.fovBase;
     if (this.sprinting && this.speedNow > 5 && this.adsFovMult > 0.97) targetFov = this.fovBase + 7;

@@ -1,0 +1,166 @@
+{
+  "ammoType": "12ga",
+  "fire": {
+    "modes": [
+      "pump"
+    ],
+    "defaultMode": "pump",
+    "rpm": 71,
+    "burstCount": 0
+  },
+  "magazine": {
+    "size": 6,
+    "reserve": 24,
+    "chamberRound": false
+  },
+  "reload": {
+    "tactical": 0.55,
+    "empty": 0.55,
+    "perShell": 0.55,
+    "cancelable": true,
+    "chamberTime": 0.85
+  },
+  "damage": {
+    "profile": [
+      {
+        "dist": 0,
+        "dmg": 14
+      },
+      {
+        "dist": 8,
+        "dmg": 14
+      },
+      {
+        "dist": 20,
+        "dmg": 8
+      },
+      {
+        "dist": 40,
+        "dmg": 2
+      }
+    ],
+    "zoneMultipliers": {
+      "head": 2.5,
+      "neck": 2.0,
+      "chest": 1.0,
+      "abdomen": 0.9,
+      "arm": 0.7,
+      "leg": 0.7,
+      "hand": 0.5,
+      "foot": 0.5
+    },
+    "penetration": {
+      "power": 0.5,
+      "maxMaterialThickness": {
+        "wood": 0.05,
+        "metal_thin": 0.03,
+        "concrete": 0.0
+      },
+      "damageLossPerPen": 0.4
+    }
+  },
+  "ballistics": {
+    "type": "pellets",
+    "muzzleVelocity": 400,
+    "gravity": 0,
+    "tracerEvery": 8,
+    "pellets": 8,
+    "range": 120,
+    "pelletSpreadHip": 4.0,
+    "pelletSpreadAds": 2.0
+  },
+  "recoil": {
+    "pattern": [
+      [
+        0,
+        1.8
+      ]
+    ],
+    "randomness": 0.05,
+    "cameraRatio": 0.7,
+    "recoverySpeed": 5.0,
+    "recoverDelay": 0.1,
+    "adsMultiplier": 0.85,
+    "crouchMultiplier": 0.8,
+    "proneMultiplier": 0.6,
+    "firstShotMultiplier": 1.0
+  },
+  "spread": {
+    "hipBase": 4.0,
+    "adsBase": 2.0,
+    "movingPenalty": 2.0,
+    "sprintFirePenalty": 4.0,
+    "jumpPenalty": 5.0,
+    "perShotBloom": 0.0,
+    "maxBloom": 0.0,
+    "bloomRecovery": 4.0,
+    "crouchMultiplier": 0.7,
+    "proneMultiplier": 0.55
+  },
+  "ads": {
+    "time": 0.3,
+    "fovMultiplier": 0.85,
+    "sensitivityMultiplier": 0.8,
+    "moveSpeedMultiplier": 0.75,
+    "vignette": 0.1
+  },
+  "handling": {
+    "moveSpeedMultiplier": 0.95,
+    "sprintToFireTime": 0.25,
+    "equipTime": 0.6,
+    "unequipTime": 0.4
+  },
+  "sway": {
+    "idle": 0.4,
+    "moving": 1.0,
+    "ads": 0.2,
+    "inertia": 0.8
+  },
+  "audio": {
+    "pitch": 0.72,
+    "shotSuppressedPitch": 0.504,
+    "kind": "shotgun",
+    "volume": 1.0
+  },
+  "effects": {
+    "muzzleFlash": "shotgun_flash",
+    "tracerColor": 16761466,
+    "ejectPortOffset": [
+      0.05,
+      0.03,
+      -0.1
+    ]
+  },
+  "model": {
+    "firstPerson": "assets/models/weapons/rem870.glb",
+    "proceduralFallback": "rem870",
+    "sockets": {
+      "optic": [
+        0,
+        0.085,
+        -0.05
+      ],
+      "muzzle": [
+        0,
+        0.05,
+        -0.78
+      ],
+      "underbarrel": [
+        0,
+        -0.05,
+        -0.42
+      ]
+    }
+  },
+  "attachmentsAllowed": [
+    "red_dot",
+    "ext_mag"
+  ],
+  "animations": {
+    "inspectDuration": 2.2
+  },
+  "id": "rem870",
+  "displayName": "Remington 870",
+  "class": "shotgun",
+  "slot": "primary"
+}

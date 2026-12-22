@@ -1,0 +1,11 @@
+{
+  "id": "red_dot",
+  "displayName": "Punto rojo",
+  "slot": "optic",
+  "mods": {
+    "adsTimeMult": 1.08,
+    "fovMultiplier": 0.92,
+    "spreadAdsMult": 0.9
+  },
+  "model": "red_dot"
+}

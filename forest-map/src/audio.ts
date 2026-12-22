@@ -5,7 +5,7 @@
 import { Terrain } from './terrain';
 import { WORLD } from './config';
 import { SurfaceKind } from './player';
-import { mulberry32 } from './noise';
+import { mulberry32, clamp } from './noise';
 
 export class ForestAudio {
   private ctx: AudioContext | null = null;
@@ -204,6 +204,220 @@ export class ForestAudio {
     src.stop(t + dur + 0.02);
   }
 
+  private tinnitusOsc: OscillatorNode | null = null;
+  private tinnitusGain: GainNode | null = null;
+
+  /** Temporary hearing loss: master dips + fading tinnitus tone. */
+  deafen(seconds: number): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    this.master.gain.cancelScheduledValues(t);
+    this.master.gain.setTargetAtTime(Math.max(0.05, this.volume * 0.15), t, 0.03);
+    this.master.gain.setTargetAtTime(this.volume, t + seconds, 1.2);
+    if (this.tinnitusOsc) { try { this.tinnitusOsc.stop(); } catch { /* already stopped */ } }
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = 4200;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.012, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + seconds * 0.9);
+    osc.connect(g).connect(this.master);
+    osc.start(t);
+    osc.stop(t + seconds);
+    this.tinnitusOsc = osc;
+    this.tinnitusGain = g;
+  }
+
+  /**
+   * Layered synthesized shot (5F): crack + body + low thump, detuned
+   * per weapon class, with a short feedback-delay echo for the big
+   * guns. Suppressed shots lose the crack and most of the body.
+   */
+  shotEx(kind: string, pitch = 1, suppressed = false, volume = 1, ads = 0): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const P: Record<string, { dur: number; lp: number; thump: number; gain: number; tail: number }> = {
+      rifle:        { dur: 0.18, lp: 3200, thump: 140, gain: 0.5, tail: 0.05 },
+      rifle_heavy:  { dur: 0.24, lp: 2300, thump: 105, gain: 0.62, tail: 0.08 },
+      smg:          { dur: 0.12, lp: 3800, thump: 170, gain: 0.42, tail: 0.03 },
+      pistol:       { dur: 0.13, lp: 3600, thump: 160, gain: 0.44, tail: 0.03 },
+      pistol_heavy: { dur: 0.19, lp: 2500, thump: 115, gain: 0.58, tail: 0.06 },
+      shotgun:      { dur: 0.32, lp: 1900, thump: 85, gain: 0.72, tail: 0.12 },
+      sniper:       { dur: 0.38, lp: 4400, thump: 68, gain: 0.78, tail: 0.18 },
+    };
+    const prm = P[kind] ?? P.rifle;
+    const vol = volume * (suppressed ? 0.45 : 1) * (1 - ads * 0.08);
+    // body: filtered noise burst
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise();
+    src.playbackRate.value = pitch * (0.94 + Math.random() * 0.12);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    const lp0 = prm.lp * pitch * (suppressed ? 0.28 : 1);
+    filt.frequency.setValueAtTime(lp0, t);
+    filt.frequency.exponentialRampToValueAtTime(Math.max(120, lp0 * 0.1), t + prm.dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(prm.gain * vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + prm.dur + prm.tail);
+    src.connect(filt).connect(g).connect(this.master);
+    // echo send for big weapons (open-clearing bark)
+    if (!suppressed && (kind === 'sniper' || kind === 'shotgun')) {
+      const delay = ctx.createDelay(0.5);
+      delay.delayTime.value = 0.11;
+      const fb = ctx.createGain();
+      fb.gain.value = 0.28;
+      const wet = ctx.createGain();
+      wet.gain.value = 0.22;
+      const lp2 = ctx.createBiquadFilter();
+      lp2.type = 'lowpass';
+      lp2.frequency.value = 900;
+      g.connect(delay);
+      delay.connect(lp2).connect(fb).connect(delay);
+      lp2.connect(wet).connect(this.master);
+    }
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + prm.dur + prm.tail + 0.05);
+    // crack transient (absent when suppressed)
+    if (!suppressed) {
+      const csrc = ctx.createBufferSource();
+      csrc.buffer = this.whiteNoise();
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1800 * pitch;
+      const cg = ctx.createGain();
+      cg.gain.setValueAtTime(0.22 * vol, t);
+      cg.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
+      csrc.connect(hp).connect(cg).connect(this.master);
+      csrc.start(t, Math.random() * 0.3);
+      csrc.stop(t + 0.06);
+    }
+    // low thump
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(prm.thump * pitch, t);
+    osc.frequency.exponentialRampToValueAtTime(38, t + 0.12);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.3 * vol, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    osc.connect(og).connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.16);
+  }
+
+  /** Distant shot foregone through air: delayed by the speed of sound. */
+  distantShot(pitch: number, dist: number): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + dist / 343;
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise();
+    src.playbackRate.value = pitch;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 1100;
+    const g = ctx.createGain();
+    const vol = 0.3 / (1 + dist * 0.015);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + 0.4);
+  }
+
+  /** Explosion boom + (when close) temporary deafening. */
+  explosion(dist: number): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + Math.min(0.3, dist / 343);
+    const vol = 0.9 / (1 + dist * 0.045);
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise();
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(1100, t);
+    f.frequency.exponentialRampToValueAtTime(70, t + 0.7);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.85);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random() * 0.4);
+    src.stop(t + 0.9);
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(95, t);
+    osc.frequency.exponentialRampToValueAtTime(28, t + 0.5);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(vol * 0.8, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    osc.connect(og).connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.65);
+    if (dist < 16) this.deafen(clampExposure(dist));
+  }
+
+  /** Smoke grenade hiss. */
+  hiss(): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise();
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = 3200;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0, t);
+    g.gain.linearRampToValueAtTime(0.05, t + 0.15);
+    g.gain.setValueAtTime(0.05, t + 1.4);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 2.6);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random() * 0.3);
+    src.stop(t + 2.8);
+  }
+
+  meleeSwing(heavy: boolean): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise();
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.6;
+    f.frequency.setValueAtTime(heavy ? 700 : 1000, t);
+    f.frequency.exponentialRampToValueAtTime(260, t + (heavy ? 0.18 : 0.11));
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(heavy ? 0.16 : 0.1, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + (heavy ? 0.2 : 0.13));
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random() * 0.4);
+    src.stop(t + 0.25);
+  }
+
+  meleeHit(flesh: boolean, surface = ''): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    if (flesh) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(190, t);
+      osc.frequency.exponentialRampToValueAtTime(55, t + 0.1);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.32, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+      osc.connect(og).connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.15);
+      this.impact('mud', 1);
+    } else {
+      this.impact(surface || 'leaves', 1);
+    }
+  }
+
   /** Short mechanical click (reload stages, empty trigger, weapon swap). */
   click(when = 0): void {
     if (!this.ctx || !this.master) return;
@@ -261,3 +475,5 @@ export class ForestAudio {
     src.stop(now + 0.3);
   }
 }
+
+function clampExposure(dist: number): number { return Math.max(0.8, Math.min(2.6, 2.6 - dist * 0.12)); }

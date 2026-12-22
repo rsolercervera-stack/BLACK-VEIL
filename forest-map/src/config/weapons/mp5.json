@@ -1,28 +1,190 @@
 {
+  "ammoType": "9x19",
+  "fire": {
+    "modes": [
+      "auto",
+      "semi"
+    ],
+    "defaultMode": "auto",
+    "rpm": 800,
+    "burstCount": 3
+  },
+  "magazine": {
+    "size": 30,
+    "reserve": 150,
+    "chamberRound": true
+  },
+  "reload": {
+    "tactical": 1.9,
+    "empty": 2.4,
+    "perShell": 0.0,
+    "cancelable": true,
+    "chamberTime": 0.0
+  },
+  "damage": {
+    "profile": [
+      {
+        "dist": 0,
+        "dmg": 24
+      },
+      {
+        "dist": 15,
+        "dmg": 24
+      },
+      {
+        "dist": 30,
+        "dmg": 18
+      },
+      {
+        "dist": 60,
+        "dmg": 14
+      },
+      {
+        "dist": 120,
+        "dmg": 10
+      }
+    ],
+    "zoneMultipliers": {
+      "head": 2.5,
+      "neck": 2.0,
+      "chest": 1.0,
+      "abdomen": 0.9,
+      "arm": 0.7,
+      "leg": 0.7,
+      "hand": 0.5,
+      "foot": 0.5
+    },
+    "penetration": {
+      "power": 0.7,
+      "maxMaterialThickness": {
+        "wood": 0.08,
+        "metal_thin": 0.03,
+        "concrete": 0.0
+      },
+      "damageLossPerPen": 0.4
+    }
+  },
+  "ballistics": {
+    "type": "hitscan",
+    "muzzleVelocity": 400,
+    "gravity": 0,
+    "tracerEvery": 5,
+    "pellets": 1,
+    "range": 320
+  },
+  "recoil": {
+    "pattern": [
+      [
+        0,
+        0.4
+      ],
+      [
+        0.05,
+        0.45
+      ],
+      [
+        -0.05,
+        0.45
+      ],
+      [
+        0.08,
+        0.42
+      ],
+      [
+        -0.08,
+        0.4
+      ],
+      [
+        0.05,
+        0.4
+      ]
+    ],
+    "randomness": 0.12,
+    "cameraRatio": 0.5,
+    "recoverySpeed": 8.0,
+    "recoverDelay": 0.08,
+    "adsMultiplier": 0.7,
+    "crouchMultiplier": 0.8,
+    "proneMultiplier": 0.6,
+    "firstShotMultiplier": 0.5
+  },
+  "spread": {
+    "hipBase": 2.0,
+    "adsBase": 0.22,
+    "movingPenalty": 2.5,
+    "sprintFirePenalty": 5.0,
+    "jumpPenalty": 6.0,
+    "perShotBloom": 0.22,
+    "maxBloom": 2.6,
+    "bloomRecovery": 4.0,
+    "crouchMultiplier": 0.7,
+    "proneMultiplier": 0.55
+  },
+  "ads": {
+    "time": 0.16,
+    "fovMultiplier": 0.85,
+    "sensitivityMultiplier": 0.8,
+    "moveSpeedMultiplier": 0.75,
+    "vignette": 0.1
+  },
+  "handling": {
+    "moveSpeedMultiplier": 1.05,
+    "sprintToFireTime": 0.18,
+    "equipTime": 0.5,
+    "unequipTime": 0.3
+  },
+  "sway": {
+    "idle": 0.4,
+    "moving": 1.0,
+    "ads": 0.2,
+    "inertia": 0.8
+  },
+  "audio": {
+    "pitch": 1.28,
+    "shotSuppressedPitch": 0.8959999999999999,
+    "kind": "smg",
+    "volume": 1.0
+  },
+  "effects": {
+    "muzzleFlash": "smg_flash",
+    "tracerColor": 16765562,
+    "ejectPortOffset": [
+      0.045,
+      0.03,
+      -0.05
+    ]
+  },
+  "model": {
+    "firstPerson": "assets/models/weapons/mp5.glb",
+    "proceduralFallback": "mp5",
+    "sockets": {
+      "optic": [
+        0,
+        0.085,
+        -0.05
+      ],
+      "muzzle": [
+        0,
+        0.04,
+        -0.78
+      ],
+      "underbarrel": [
+        0,
+        -0.045,
+        -0.4
+      ]
+    }
+  },
+  "attachmentsAllowed": [
+    "red_dot",
+    "suppressor",
+    "ext_mag"
+  ],
+  "animations": {
+    "inspectDuration": 2.2
+  },
   "id": "mp5",
-  "label": "MP5",
-  "slot": "primary",
-  "damage": 26,
-  "headshotMult": 2.2,
-  "damageFalloffStart": 15,
-  "damageFalloffEnd": 55,
-  "minDamageMult": 0.5,
-  "rpm": 800,
-  "fireMode": "auto",
-  "magSize": 30,
-  "reserveAmmo": 150,
-  "reloadTimeTac": 1.9,
-  "reloadTimeEmpty": 2.5,
-  "recoilPitch": 0.007,
-  "recoilYaw": 0.003,
-  "spreadHip": 0.016,
-  "spreadAds": 0.005,
-  "adsZoom": 0.78,
-  "adsTime": 0.18,
-  "moveSpeedMult": 0.98,
-  "range": 320,
-  "soundPitch": 1.15,
-  "tracerColor": 16763904,
-  "penetrateWood": true,
-  "penetrationDamageMult": 0.5
+  "displayName": "MP5",
+  "class": "smg",
+  "slot": "primary"
 }

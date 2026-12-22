@@ -1,0 +1,10 @@
+{
+  "id": "ext_mag",
+  "displayName": "Cargador extendido",
+  "slot": "mag",
+  "mods": {
+    "magSizeMult": 1.5,
+    "reloadTimeMult": 1.15
+  },
+  "model": "ext_mag"
+}

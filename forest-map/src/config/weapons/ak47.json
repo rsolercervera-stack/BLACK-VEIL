@@ -1,28 +1,217 @@
 {
+  "ammoType": "7.62x39",
+  "fire": {
+    "modes": [
+      "auto",
+      "semi"
+    ],
+    "defaultMode": "auto",
+    "rpm": 600,
+    "burstCount": 3
+  },
+  "magazine": {
+    "size": 30,
+    "reserve": 120,
+    "chamberRound": true
+  },
+  "reload": {
+    "tactical": 2.5,
+    "empty": 3.1,
+    "perShell": 0.0,
+    "cancelable": true,
+    "chamberTime": 0.0
+  },
+  "damage": {
+    "profile": [
+      {
+        "dist": 0,
+        "dmg": 36
+      },
+      {
+        "dist": 25,
+        "dmg": 36
+      },
+      {
+        "dist": 60,
+        "dmg": 26
+      },
+      {
+        "dist": 120,
+        "dmg": 22
+      },
+      {
+        "dist": 220,
+        "dmg": 18
+      }
+    ],
+    "zoneMultipliers": {
+      "head": 2.5,
+      "neck": 2.0,
+      "chest": 1.0,
+      "abdomen": 0.9,
+      "arm": 0.7,
+      "leg": 0.7,
+      "hand": 0.5,
+      "foot": 0.5
+    },
+    "penetration": {
+      "power": 1.0,
+      "maxMaterialThickness": {
+        "wood": 0.15,
+        "metal_thin": 0.03,
+        "concrete": 0.0
+      },
+      "damageLossPerPen": 0.4
+    }
+  },
+  "ballistics": {
+    "type": "hitscan",
+    "muzzleVelocity": 715,
+    "gravity": 0,
+    "tracerEvery": 4,
+    "pellets": 1,
+    "range": 450
+  },
+  "recoil": {
+    "pattern": [
+      [
+        0,
+        1.1
+      ],
+      [
+        0.15,
+        1.15
+      ],
+      [
+        0.3,
+        1.1
+      ],
+      [
+        0.45,
+        1.05
+      ],
+      [
+        0.6,
+        1.0
+      ],
+      [
+        0.75,
+        0.95
+      ],
+      [
+        0.9,
+        0.9
+      ],
+      [
+        1.0,
+        0.9
+      ],
+      [
+        1.1,
+        0.85
+      ],
+      [
+        1.15,
+        0.85
+      ],
+      [
+        1.2,
+        0.8
+      ],
+      [
+        1.25,
+        0.8
+      ]
+    ],
+    "randomness": 0.12,
+    "cameraRatio": 0.6,
+    "recoverySpeed": 6.0,
+    "recoverDelay": 0.08,
+    "adsMultiplier": 0.75,
+    "crouchMultiplier": 0.8,
+    "proneMultiplier": 0.6,
+    "firstShotMultiplier": 0.6,
+    "patternRepeatFromIndex": 12
+  },
+  "spread": {
+    "hipBase": 3.0,
+    "adsBase": 0.15,
+    "movingPenalty": 2.5,
+    "sprintFirePenalty": 5.0,
+    "jumpPenalty": 6.0,
+    "perShotBloom": 0.25,
+    "maxBloom": 3.0,
+    "bloomRecovery": 4.0,
+    "crouchMultiplier": 0.7,
+    "proneMultiplier": 0.55
+  },
+  "ads": {
+    "time": 0.28,
+    "fovMultiplier": 0.8,
+    "sensitivityMultiplier": 0.8,
+    "moveSpeedMultiplier": 0.75,
+    "vignette": 0.1
+  },
+  "handling": {
+    "moveSpeedMultiplier": 0.95,
+    "sprintToFireTime": 0.25,
+    "equipTime": 0.6,
+    "unequipTime": 0.4
+  },
+  "sway": {
+    "idle": 0.4,
+    "moving": 1.0,
+    "ads": 0.2,
+    "inertia": 0.8
+  },
+  "audio": {
+    "pitch": 0.85,
+    "shotSuppressedPitch": 0.595,
+    "kind": "rifle_heavy",
+    "volume": 1.0
+  },
+  "effects": {
+    "muzzleFlash": "rifle_flash",
+    "tracerColor": 16758861,
+    "ejectPortOffset": [
+      0.055,
+      0.03,
+      -0.08
+    ]
+  },
+  "model": {
+    "firstPerson": "assets/models/weapons/ak47.glb",
+    "proceduralFallback": "ak47",
+    "sockets": {
+      "optic": [
+        0,
+        0.085,
+        -0.02
+      ],
+      "muzzle": [
+        0,
+        0.045,
+        -0.78
+      ],
+      "underbarrel": [
+        0,
+        -0.05,
+        -0.35
+      ]
+    }
+  },
+  "attachmentsAllowed": [
+    "red_dot",
+    "acog",
+    "suppressor",
+    "foregrip",
+    "ext_mag"
+  ],
+  "animations": {
+    "inspectDuration": 2.2
+  },
   "id": "ak47",
-  "label": "AK-47",
-  "slot": "primary",
-  "damage": 34,
-  "headshotMult": 2.5,
-  "damageFalloffStart": 25,
-  "damageFalloffEnd": 80,
-  "minDamageMult": 0.65,
-  "rpm": 600,
-  "fireMode": "auto",
-  "magSize": 30,
-  "reserveAmmo": 120,
-  "reloadTimeTac": 2.2,
-  "reloadTimeEmpty": 2.8,
-  "recoilPitch": 0.011,
-  "recoilYaw": 0.004,
-  "spreadHip": 0.021,
-  "spreadAds": 0.006,
-  "adsZoom": 0.72,
-  "adsTime": 0.22,
-  "moveSpeedMult": 0.92,
-  "range": 400,
-  "soundPitch": 0.9,
-  "tracerColor": 16763904,
-  "penetrateWood": true,
-  "penetrationDamageMult": 0.55
+  "displayName": "AK-47",
+  "class": "assault_rifle",
+  "slot": "primary"
 }

@@ -52,8 +52,38 @@
       #ammo {
         position: fixed; right: 16px; bottom: 64px; z-index: 6; text-align: right;
         color: #e6eedd; font-family: ui-monospace, monospace; font-size: 17px; letter-spacing: .08em;
-        text-shadow: 0 1px 3px rgba(0,0,0,.9); pointer-events: none;
+        text-shadow: 0 1px 3px rgba(0,0,0,.9); pointer-events: none; white-space: pre-line;
       }
+      /* ---- Phase 5 weapon HUD ---- */
+      #crosshair { display: none; } /* replaced by dynamic #xhair */
+      #xhair { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; z-index: 6; pointer-events: none; --gap: 10px; }
+      #xhair .t { position: absolute; background: rgba(240,246,230,.85); box-shadow: 0 0 2px rgba(0,0,0,.8); }
+      #xhair .u { left: 1px; bottom: calc(4px + var(--gap)); width: 2px; height: 8px; }
+      #xhair .d { left: 1px; top: calc(4px + var(--gap)); width: 2px; height: 8px; }
+      #xhair .l { top: 1px; right: calc(4px + var(--gap)); height: 2px; width: 8px; }
+      #xhair .r { top: 1px; left: calc(4px + var(--gap)); height: 2px; width: 8px; }
+      #xhair .dot { position: absolute; inset: 1px; background: rgba(240,246,230,.9); border-radius: 50%; }
+      #hitmarker { position: fixed; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; z-index: 7; pointer-events: none; opacity: 0; transition: opacity .12s; }
+      #hitmarker::before, #hitmarker::after { content: ''; position: absolute; left: 12px; top: 2px; width: 2px; height: 22px; background: #ffb469; box-shadow: 0 0 3px rgba(0,0,0,.8); }
+      #hitmarker::before { transform: rotate(45deg); }
+      #hitmarker::after { transform: rotate(-45deg); }
+      #scopeOverlay { position: fixed; inset: 0; z-index: 8; pointer-events: none; display: none;
+        background: radial-gradient(circle at 50% 50%, transparent 0, transparent 34vmin, rgba(2,2,2,.985) 37vmin); }
+      #scopeOverlay svg { position: absolute; left: 50%; top: 50%; height: 74vmin; width: 74vmin; transform: translate(-50%,-50%); }
+      #smokeTint { position: fixed; inset: 0; z-index: 5; pointer-events: none; background: #c9ced1; opacity: 0; transition: opacity .25s; }
+      #loadout { position: fixed; right: 16px; top: 120px; z-index: 20; width: 300px; display: none;
+        background: rgba(14,18,14,.94); border: 1px solid #4a5a44; border-radius: 8px; padding: 12px 14px;
+        color: #e6eedd; font-family: ui-monospace, monospace; font-size: 13px; }
+      #loadout h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: .06em; }
+      #loadout .loRow { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; gap: 8px; }
+      #loadout select { background: #1c241b; color: #e6eedd; border: 1px solid #4a5a44; border-radius: 4px; padding: 3px 6px; max-width: 170px; }
+      #loadout .loStats { margin: 10px 0; color: #b9cba4; font-size: 12px; line-height: 1.45; }
+      #loadout .loPresets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+      #loadout button { background: #2a3625; color: #e6eedd; border: 1px solid #55694c; border-radius: 5px; padding: 5px 9px; cursor: pointer; font-family: inherit; font-size: 12px; }
+      #loadout button:hover { background: #3a4a33; }
+      #debugPanel { position: fixed; left: 12px; top: 150px; z-index: 20; display: none; white-space: pre-wrap;
+        background: rgba(10,13,10,.92); border: 1px solid #55694c; border-radius: 8px; padding: 10px 12px;
+        color: #cfe3b8; font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.5; max-width: 460px; }
 
       /* ---------- Overlay / menu ---------- */
       #loading {
@@ -114,8 +144,9 @@
       <div id="msg"></div>
       <div id="helpbar">
         <b>WASD</b> mover · <b>Shift</b> correr · <b>Ctrl/C</b> agacharse · <b>Espacio</b> saltar<br />
-        <b>L</b> linterna · <b>F</b> vuelo debug · <b>1/2</b> armas · <b>R</b> recargar · <b>RMB</b> apuntar<br />
-        <b>Q/E</b> inclinarse · <b>X</b> tumbarse · <b>7/8/9</b> teletransporte · <b>P</b> profiler · <b>Esc</b> menú
+        <b>L</b> linterna · <b>`</b> vuelo debug · <b>1/2/3</b> primaria/secund./cuchillo · <b>rueda</b> cambiar<br />
+        <b>R</b> recargar · <b>RMB</b> apuntar · <b>B</b> modo de fuego · <b>F</b> inspeccionar · <b>G/T</b> granadas · <b>U</b> equipo · <b>F1</b> debug<br />
+        <b>Q/E</b> inclinarse · <b>X</b> tumbarse · <b>Tab</b> arma anterior · <b>Shift</b> (apuntando) contener respiración · <b>7/8/9</b> teletransporte · <b>P</b> profiler · <b>Esc</b> menú
       </div>
     </div>
 
@@ -134,6 +165,14 @@
           <b>L</b><span>Linterna</span>
           <b>F</b><span>Modo vuelo debug (C = bajar)</span>
           <b>1 · 2 · rueda</b><span>Arma primaria / secundaria / cambiar</span>
+          <b>1 / 2 (repetir)</b><span>Ciclar primarias / secundarias</span>
+          <b>B</b><span>Modo de fuego (auto/semi)</span>
+          <b>F</b><span>Inspeccionar arma</span>
+          <b>G / T</b><span>Granada de frag (mantener = cocinar) / de humo</span>
+          <b>U</b><span>Equipamiento: miras, supresor, empuñadura, cargador</span>
+          <b>F1</b><span>Panel de depuración + calculadora TTK</span>
+          <b>Tab</b><span>Arma anterior (Q/E siguen siendo lean)</span>
+          <b>` (tecla ~)</b><span>Vuelo debug (F ahora es inspeccionar)</span>
           <b>Ratón izq. / der.</b><span>Disparar / apuntar (ADS)</span>
           <b>R</b><span>Recargar (táctica o vacía según cargador)</span>
           <b>Q / E</b><span>Inclinarse (lean)</span>
@@ -187,6 +226,25 @@
 
     <div id="perf"></div>
     <div id="ammo"></div>
+    <div id="smokeTint"></div>
+    <div id="xhair"><span class="t u"></span><span class="t d"></span><span class="t l"></span><span class="t r"></span><span class="dot"></span></div>
+    <div id="hitmarker"></div>
+    <div id="scopeOverlay">
+      <svg viewBox="0 0 100 100" fill="none" stroke="rgba(20,24,20,0.92)" stroke-width="0.35">
+        <circle cx="50" cy="50" r="37" stroke-width="0.5"/>
+        <circle cx="50" cy="50" r="24" stroke-width="0.18" opacity="0.55"/>
+        <line x1="13" y1="50" x2="87" y2="50"/>
+        <line x1="50" y1="13" x2="50" y2="87"/>
+        <line x1="42" y1="50" x2="58" y2="50" stroke-width="0.6"/>
+        <line x1="50" y1="42" x2="50" y2="58" stroke-width="0.6"/>
+        <circle cx="38" cy="50" r="0.45" fill="rgba(20,24,20,0.92)"/>
+        <circle cx="62" cy="50" r="0.45" fill="rgba(20,24,20,0.92)"/>
+        <circle cx="50" cy="38" r="0.45" fill="rgba(20,24,20,0.92)"/>
+        <circle cx="50" cy="62" r="0.45" fill="rgba(20,24,20,0.92)"/>
+      </svg>
+    </div>
+    <div id="loadout"><h3>EQUIPAMIENTO (U)</h3><div id="loadoutBody"></div></div>
+    <div id="debugPanel"></div>
     <div id="errbar" style="display:none;position:fixed;left:12px;right:12px;bottom:12px;z-index:99;background:rgba(90,16,12,.92);color:#ffe9e4;border:1px solid #ff8a7a;padding:10px 14px;font-family:ui-monospace,monospace;font-size:12px;line-height:1.5;"></div>
     <div id="loading">GENERANDO EL BOSQUE…</div>
     <script type="module" src="/src/main.ts"></script>

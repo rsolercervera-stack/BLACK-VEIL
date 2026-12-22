@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "BLACK VEIL weapon definition (validated at load by src/weapons/types.ts validateWeaponDef)",
+  "required": [
+    "id",
+    "displayName",
+    "class",
+    "slot",
+    "fire",
+    "magazine",
+    "reload",
+    "damage",
+    "ballistics",
+    "recoil",
+    "spread",
+    "ads",
+    "handling",
+    "sway",
+    "audio",
+    "effects",
+    "model",
+    "attachmentsAllowed"
+  ],
+  "notes": "class: assault_rifle|smg|lmg|sniper|shotgun|pistol|melee|throwable. ballistics.type: hitscan|projectile|pellets|melee|throwable. Angles in degrees, speeds m/s, cadence RPM. Add a weapon = add one JSON here (optional .glb at model.firstPerson); no code changes."
+}
