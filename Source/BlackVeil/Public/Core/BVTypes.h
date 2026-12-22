@@ -75,7 +75,10 @@ enum class EBVWeaponCategory : uint8
 	Shotgun			UMETA(DisplayName = "Shotgun"),
 	Pistol			UMETA(DisplayName = "Pistol"),
 	PrecisionRifle	UMETA(DisplayName = "Precision Rifle"),
-	Equipment		UMETA(DisplayName = "Equipment")
+	Equipment		UMETA(DisplayName = "Equipment"),
+	LightMachineGun	UMETA(DisplayName = "Light Machine Gun"), // U2 (appended: keeps serialized values stable)
+	Melee			UMETA(DisplayName = "Melee"), // U2
+	Throwable		UMETA(DisplayName = "Throwable") // U2
 };
 
 UENUM(BlueprintType)
@@ -83,7 +86,8 @@ enum class EBVFireMode : uint8
 {
 	Safe		UMETA(DisplayName = "Safe"),
 	SemiAuto	UMETA(DisplayName = "Semi-Auto"),
-	FullAuto	UMETA(DisplayName = "Full-Auto")
+	FullAuto	UMETA(DisplayName = "Full-Auto"),
+	Burst		UMETA(DisplayName = "Burst") // U2 (appended: keeps serialized values stable)
 };
 
 UENUM(BlueprintType)

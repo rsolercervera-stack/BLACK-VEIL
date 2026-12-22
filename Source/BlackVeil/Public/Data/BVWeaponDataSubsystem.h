@@ -122,6 +122,23 @@ struct FBVWeaponData
 	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Ballistics")
 	float Range = 0.f;
 
+	// Optional ballistics extras (sniper zoom/breath, shotgun pellet cones).
+	// Pellet spreads use -1 as "not set; fall back to the computed spread".
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Ballistics")
+	TArray<float> ZoomLevels;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Ballistics")
+	float BreathHoldTime = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Ballistics")
+	float BreathRecoverTime = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Ballistics")
+	float PelletSpreadHip = -1.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Ballistics")
+	float PelletSpreadAds = -1.f;
+
 	// recoil (pattern entries are [yawDeg, pitchDeg])
 	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Recoil")
 	TArray<FVector2D> RecoilPattern;
@@ -260,6 +277,59 @@ struct FBVWeaponData
 
 	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Animation")
 	float InspectDuration = 0.f;
+
+	// throwable section (frag/smoke JSONs)
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Throwable")
+	FString ThrowableItemType;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Throwable")
+	float ThrowableFuseTime = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Throwable")
+	float ThrowableThrowSpeedMin = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Throwable")
+	float ThrowableThrowSpeedMax = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Throwable")
+	float ThrowableRadiusM = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Throwable")
+	TArray<FBVWeaponDamagePoint> ThrowableDamageProfile;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Throwable")
+	bool bThrowableCookable = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Throwable")
+	float SmokeDuration = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Throwable")
+	float SmokeDelayAfterGround = 0.f;
+
+	// melee section (knife JSON)
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Melee")
+	float MeleeDamage = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Melee")
+	float MeleeHeavyDamage = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Melee")
+	float MeleeRangeM = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Melee")
+	float MeleeArcDeg = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Melee")
+	float MeleeBackstabAngleDeg = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Melee")
+	float MeleeSwingTime = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Melee")
+	float MeleeHeavyTime = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Data|Weapon|Melee")
+	float MeleeLungeSpeed = 0.f;
 };
 
 /**
@@ -367,6 +437,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BV|Data")
 	void Reload();
 
+	/** Logs a TTK table (shots-to-kill + time at 10/30/60/100 m, chest/head) for every loaded weapon. */
+	UFUNCTION(BlueprintCallable, Category = "BV|Data")
+	void PrintTTKTable();
+
 	UFUNCTION(BlueprintCallable, Category = "BV|Data")
 	bool FindWeaponData(FName WeaponId, FBVWeaponData& OutData) const;
 
@@ -398,4 +472,5 @@ private:
 	TArray<FString> LoadErrors;
 
 	IConsoleCommand* DataReloadCommand = nullptr;
+	IConsoleCommand* DataTTKCommand = nullptr;
 };

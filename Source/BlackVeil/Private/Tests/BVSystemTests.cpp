@@ -8,6 +8,7 @@
 #include "AI/BVMoraleComponent.h"
 #include "Weapons/BVWeaponDefinition.h"
 #include "Weapons/BVWeaponComponent.h"
+#include "Weapons/BVBallistics.h" // U2: pure ballistic math under test
 #include "Movement/BVMovementComponent.h"
 
 /**
@@ -183,6 +184,87 @@ bool FBVMovementCrouchTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Prone half height default >= capsule radius + margin"), Movement->ProneCapsuleHalfHeight >= 46.0f);
 	TestFalse(TEXT("Not prone at construction"), Movement->IsProne());
 	TestFalse(TEXT("Not sprinting at construction"), Movement->IsSprintingEffective());
+
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVBallisticsMathTest, "BLACK VEIL.Weapons.BallisticsMath", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBVBallisticsMathTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	FBVWeaponData Data;
+	Data.Id = TEXT("test");
+	Data.WeaponClass = TEXT("sniper");
+	Data.Rpm = 46.0f;
+	Data.ChamberTime = 1.3f;
+	auto AddPoint = [&Data](float Dist, float Dmg)
+	{
+		FBVWeaponDamagePoint Point;
+		Point.Dist = Dist;
+		Point.Dmg = Dmg;
+		Data.DamageProfile.Add(Point);
+	};
+	AddPoint(0.f, 110.f);
+	AddPoint(100.f, 105.f);
+
+	TestTrue(TEXT("Damage at 0m is the first profile point"), FMath::IsNearlyEqual(FBVBallistics::DamageAtDistance(Data.DamageProfile, 0.f), 110.f, 0.001f));
+	TestTrue(TEXT("Damage interpolates linearly at 50m"), FMath::IsNearlyEqual(FBVBallistics::DamageAtDistance(Data.DamageProfile, 50.f), 107.5f, 0.001f));
+	TestTrue(TEXT("Damage holds past the last point"), FMath::IsNearlyEqual(FBVBallistics::DamageAtDistance(Data.DamageProfile, 900.f), 105.f, 0.001f));
+	TestTrue(TEXT("Empty profile deals no damage"), FMath::IsNearlyEqual(FBVBallistics::DamageAtDistance(TArray<FBVWeaponDamagePoint>(), 10.f), 0.f, 0.001f));
+
+	Data.ZoneMultipliers.Add(TEXT("head"), 2.5f);
+	Data.ZoneMultipliers.Add(TEXT("arm"), 0.7f);
+	Data.ZoneMultipliers.Add(TEXT("leg"), 0.7f);
+	TestTrue(TEXT("Head zone multiplier"), FMath::IsNearlyEqual(FBVBallistics::ZoneMultiplier(Data, TEXT("head")), 2.5f, 0.001f));
+	TestTrue(TEXT("arm_l falls back to arm"), FMath::IsNearlyEqual(FBVBallistics::ZoneMultiplier(Data, TEXT("arm_l")), 0.7f, 0.001f));
+	TestTrue(TEXT("Unknown zone defaults to 1"), FMath::IsNearlyEqual(FBVBallistics::ZoneMultiplier(Data, TEXT("wing")), 1.0f, 0.001f));
+	TestEqual(TEXT("head bone -> head zone"), FBVBallistics::ResolveZoneFromBone(TEXT("head")), FString(TEXT("head")));
+	TestEqual(TEXT("thigh_r bone -> leg zone"), FBVBallistics::ResolveZoneFromBone(TEXT("thigh_r")), FString(TEXT("leg")));
+	TestEqual(TEXT("forearm_l bone -> arm zone"), FBVBallistics::ResolveZoneFromBone(TEXT("forearm_l")), FString(TEXT("arm")));
+	TestEqual(TEXT("missing bone -> chest zone"), FBVBallistics::ResolveZoneFromBone(NAME_None), FString(TEXT("chest")));
+
+	TestTrue(TEXT("Sniper interval dominated by RPM"), FMath::IsNearlyEqual(FBVBallistics::ShotIntervalSeconds(Data), 60.0f / 46.0f, 0.001f));
+	Data.WeaponClass = TEXT("assault_rifle");
+	Data.Rpm = 600.0f;
+	TestTrue(TEXT("Rifle interval = 60/RPM"), FMath::IsNearlyEqual(FBVBallistics::ShotIntervalSeconds(Data), 0.1f, 0.001f));
+
+	TestTrue(TEXT("36 damage -> 0.36 intensity"), FMath::IsNearlyEqual(FBVBallistics::IntensityFromDamage(36.f), 0.36f, 0.001f));
+	TestTrue(TEXT("Huge damage saturates intensity"), FMath::IsNearlyEqual(FBVBallistics::IntensityFromDamage(500.f), 1.0f, 0.001f));
+	TestTrue(TEXT("Zero damage -> zero intensity"), FMath::IsNearlyEqual(FBVBallistics::IntensityFromDamage(0.f), 0.0f, 0.001f));
+
+	Data.RecoilPattern.Add(FVector2D(0.0f, 1.1f));
+	Data.RecoilPattern.Add(FVector2D(0.15f, 1.15f));
+	Data.RecoilPatternRepeatFromIndex = 1;
+	TestTrue(TEXT("Pattern index 0"), FMath::IsNearlyEqual(FBVBallistics::RecoilPatternAt(Data, 0).Y, 1.1f, 0.001f));
+	TestTrue(TEXT("Pattern repeats from index 1"), FMath::IsNearlyEqual(FBVBallistics::RecoilPatternAt(Data, 3).Y, 1.15f, 0.001f));
+
+	Data.SpreadHipBase = 3.0f;
+	Data.SpreadAdsBase = 0.15f;
+	Data.SpreadSprintFirePenalty = 5.0f;
+	TestTrue(TEXT("Hip spread at rest"), FMath::IsNearlyEqual(FBVBallistics::ComputeSpreadDegrees(Data, 0.f, 0.f, false, true, false, false, 0.f), 3.0f, 0.001f));
+	TestTrue(TEXT("ADS spread at full aim"), FMath::IsNearlyEqual(FBVBallistics::ComputeSpreadDegrees(Data, 1.f, 0.f, false, true, false, false, 0.f), 0.15f, 0.001f));
+	TestTrue(TEXT("Sprint penalty adds"), FMath::IsNearlyEqual(FBVBallistics::ComputeSpreadDegrees(Data, 0.f, 0.f, true, true, false, false, 0.f), 8.0f, 0.001f));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBVWeaponAttachmentSafetyTest, "BLACK VEIL.Weapons.AttachmentStateSafe", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FBVWeaponAttachmentSafetyTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+
+	// World-less component: every U2 query must fail safe, never crash.
+	UBVWeaponComponent* Weapons = NewObject<UBVWeaponComponent>();
+	TestFalse(TEXT("Attach without weapon refuses"), Weapons->AttachAttachment(TEXT("red_dot")));
+	TestFalse(TEXT("Detach without weapon refuses"), Weapons->DetachAttachment(TEXT("red_dot")));
+	TestTrue(TEXT("No attachments fitted"), Weapons->GetAttachedAttachments().Num() == 0);
+	TestTrue(TEXT("Mod defaults to 1.0"), FMath::IsNearlyEqual(Weapons->GetAttachmentMod(TEXT("recoilMult")), 1.0f, 0.001f));
+	TestFalse(TEXT("Not a throwable without weapon"), Weapons->IsCurrentThrowable());
+	TestFalse(TEXT("Not melee without weapon"), Weapons->IsCurrentMelee());
+	TestTrue(TEXT("No explicit damage without JSON"), FMath::IsNearlyEqual(Weapons->GetExplicitDamageAtDistance(10.f, TEXT("chest")), 0.0f, 0.001f));
+	TestEqual(TEXT("Effective magazine 0 without weapon"), Weapons->GetEffectiveMagazineSize(), 0);
 
 	return true;
 }

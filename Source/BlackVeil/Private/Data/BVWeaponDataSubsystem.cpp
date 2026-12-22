@@ -9,6 +9,7 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Weapons/BVBallistics.h"
 
 namespace
 {
@@ -133,6 +134,12 @@ void UBVWeaponDataSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		FConsoleCommandDelegate::CreateUObject(this, &UBVWeaponDataSubsystem::Reload),
 		ECVF_Default);
 
+	DataTTKCommand = IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("Data.TTK"),
+		TEXT("BLACK VEIL: print TTK table for all loaded weapons (10/30/60/100 m, chest/head)."),
+		FConsoleCommandDelegate::CreateUObject(this, &UBVWeaponDataSubsystem::PrintTTKTable),
+		ECVF_Default);
+
 	LoadAllData();
 }
 
@@ -142,6 +149,11 @@ void UBVWeaponDataSubsystem::Deinitialize()
 	{
 		IConsoleManager::Get().UnregisterConsoleCommand(DataReloadCommand);
 		DataReloadCommand = nullptr;
+	}
+	if (DataTTKCommand)
+	{
+		IConsoleManager::Get().UnregisterConsoleCommand(DataTTKCommand);
+		DataTTKCommand = nullptr;
 	}
 	Super::Deinitialize();
 }
@@ -261,14 +273,14 @@ bool UBVWeaponDataSubsystem::ParseWeaponFile(const FString& FilePath, FBVWeaponD
 	Json->TryGetStringField(TEXT("defaultMode"), OutData.DefaultMode);
 	OutData.Rpm = ReadFloatOr(Section, TEXT("rpm"), 0.f);
 	OutData.BurstCount = ReadIntOr(Section, TEXT("burstCount"), 0);
-	if (OutData.Rpm <= 0.f) return Fail(TEXT("'fire.rpm' must be > 0"));
+	// Rpm validity is checked after the ballistics type is known (throwables have rpm 0).
 
 	// magazine / reload
 	Json->TryGetObjectField(TEXT("magazine"), Section);
 	OutData.MagazineSize = ReadIntOr(Section, TEXT("size"), 0);
 	OutData.MagazineReserve = ReadIntOr(Section, TEXT("reserve"), 0);
 	OutData.bChamberRound = GetBoolFieldOr(Section, TEXT("chamberRound"), false);
-	if (OutData.MagazineSize <= 0) return Fail(TEXT("'magazine.size' must be > 0"));
+	// Magazine validity likewise (throwables/melee carry no magazine).
 
 	Json->TryGetObjectField(TEXT("reload"), Section);
 	OutData.ReloadTactical = ReadFloatOr(Section, TEXT("tactical"), 0.f);
@@ -314,13 +326,30 @@ bool UBVWeaponDataSubsystem::ParseWeaponFile(const FString& FilePath, FBVWeaponD
 
 	// ballistics
 	Json->TryGetObjectField(TEXT("ballistics"), Section);
-	Json->TryGetStringField(TEXT("type"), OutData.BallisticsType);
+	Section->TryGetStringField(TEXT("type"), OutData.BallisticsType);
 	OutData.MuzzleVelocity = ReadFloatOr(Section, TEXT("muzzleVelocity"), 0.f);
 	OutData.BallisticGravity = ReadFloatOr(Section, TEXT("gravity"), 0.f);
 	OutData.TracerEvery = ReadIntOr(Section, TEXT("tracerEvery"), 0);
 	OutData.Pellets = ReadIntOr(Section, TEXT("pellets"), 1);
 	OutData.Range = ReadFloatOr(Section, TEXT("range"), 0.f);
 	if (OutData.Range <= 0.f) return Fail(TEXT("'ballistics.range' must be > 0"));
+
+	const bool bIsThrowableOrMelee = OutData.BallisticsType == TEXT("throwable") || OutData.BallisticsType == TEXT("melee");
+	if (!bIsThrowableOrMelee && OutData.Rpm <= 0.f) return Fail(TEXT("'fire.rpm' must be > 0 for non-throwable weapons"));
+	if (!bIsThrowableOrMelee && OutData.MagazineSize <= 0) return Fail(TEXT("'magazine.size' must be > 0 for non-throwable weapons"));
+
+	const TArray<TSharedPtr<FJsonValue>>* ZoomLevels = nullptr;
+	if (Section->TryGetArrayField(TEXT("zoomLevels"), ZoomLevels))
+	{
+		for (const TSharedPtr<FJsonValue>& ZoomValue : *ZoomLevels)
+		{
+			OutData.ZoomLevels.Add(static_cast<float>(ZoomValue->AsNumber()));
+		}
+	}
+	OutData.BreathHoldTime = ReadFloatOr(Section, TEXT("breathHoldTime"), 0.f);
+	OutData.BreathRecoverTime = ReadFloatOr(Section, TEXT("breathRecoverTime"), 0.f);
+	OutData.PelletSpreadHip = ReadFloatOr(Section, TEXT("pelletSpreadHip"), -1.f);
+	OutData.PelletSpreadAds = ReadFloatOr(Section, TEXT("pelletSpreadAds"), -1.f);
 
 	// recoil
 	Json->TryGetObjectField(TEXT("recoil"), Section);
@@ -424,6 +453,48 @@ bool UBVWeaponDataSubsystem::ParseWeaponFile(const FString& FilePath, FBVWeaponD
 		OutData.InspectDuration = ReadFloatOr(Animations, TEXT("inspectDuration"), 0.f);
 	}
 
+	const TSharedPtr<FJsonObject> Throwable = Json->GetObjectField(TEXT("throwable"));
+	if (Throwable.IsValid())
+	{
+		Throwable->TryGetStringField(TEXT("itemType"), OutData.ThrowableItemType);
+		OutData.ThrowableFuseTime = ReadFloatOr(Throwable, TEXT("fuseTime"), 0.f);
+		OutData.ThrowableThrowSpeedMin = ReadFloatOr(Throwable, TEXT("throwSpeedMin"), 0.f);
+		OutData.ThrowableThrowSpeedMax = ReadFloatOr(Throwable, TEXT("throwSpeedMax"), 0.f);
+		OutData.ThrowableRadiusM = ReadFloatOr(Throwable, TEXT("radius"), 0.f);
+		OutData.bThrowableCookable = GetBoolFieldOr(Throwable, TEXT("cookable"), false);
+		OutData.SmokeDuration = ReadFloatOr(Throwable, TEXT("smokeDuration"), 0.f);
+		OutData.SmokeDelayAfterGround = ReadFloatOr(Throwable, TEXT("smokeDelayAfterGround"), 0.f);
+
+		const TArray<TSharedPtr<FJsonValue>>* ThrowableProfile = nullptr;
+		if (Throwable->TryGetArrayField(TEXT("damageProfile"), ThrowableProfile))
+		{
+			for (const TSharedPtr<FJsonValue>& PointValue : *ThrowableProfile)
+			{
+				const TSharedPtr<FJsonObject> Point = PointValue->AsObject();
+				if (Point.IsValid())
+				{
+					FBVWeaponDamagePoint DamagePoint;
+					DamagePoint.Dist = ReadFloatOr(Point, TEXT("dist"), 0.f);
+					DamagePoint.Dmg = ReadFloatOr(Point, TEXT("dmg"), 0.f);
+					OutData.ThrowableDamageProfile.Add(DamagePoint);
+				}
+			}
+		}
+	}
+
+	const TSharedPtr<FJsonObject> Melee = Json->GetObjectField(TEXT("melee"));
+	if (Melee.IsValid())
+	{
+		OutData.MeleeDamage = ReadFloatOr(Melee, TEXT("damage"), 0.f);
+		OutData.MeleeHeavyDamage = ReadFloatOr(Melee, TEXT("heavyDamage"), 0.f);
+		OutData.MeleeRangeM = ReadFloatOr(Melee, TEXT("range"), 0.f);
+		OutData.MeleeArcDeg = ReadFloatOr(Melee, TEXT("arcDeg"), 0.f);
+		OutData.MeleeBackstabAngleDeg = ReadFloatOr(Melee, TEXT("backstabAngleDeg"), 0.f);
+		OutData.MeleeSwingTime = ReadFloatOr(Melee, TEXT("swingTime"), 0.f);
+		OutData.MeleeHeavyTime = ReadFloatOr(Melee, TEXT("heavyTime"), 0.f);
+		OutData.MeleeLungeSpeed = ReadFloatOr(Melee, TEXT("lungeSpeed"), 0.f);
+	}
+
 	return true;
 }
 
@@ -471,7 +542,6 @@ bool UBVWeaponDataSubsystem::ParseEnemiesFile(const FString& FilePath, TArray<FS
 
 		FBVEnemyProfile EnemyProfile;
 		EnemyProfile.Id = ProfileName;
-		Json->TryGetStringField(ProfileName, EnemyProfile.Id);
 		Profile->TryGetStringField(TEXT("id"), EnemyProfile.Id);
 		Profile->TryGetStringField(TEXT("displayName"), EnemyProfile.DisplayName);
 		Profile->TryGetStringField(TEXT("weaponId"), EnemyProfile.WeaponId);
@@ -536,4 +606,41 @@ bool UBVWeaponDataSubsystem::FindEnemyProfile(FName EnemyId, FBVEnemyProfile& Ou
 	}
 	OutProfile = *Found;
 	return true;
+}
+
+void UBVWeaponDataSubsystem::PrintTTKTable()
+{
+	UE_LOG(LogBlackVeil, Log, TEXT("[TTK] BLACK VEIL time-to-kill vs 100 HP (shots x damage = seconds)"));
+	TArray<FName> Ids;
+	Weapons.GetKeys(Ids);
+	Ids.Sort([](const FName& A, const FName& B) { return A.ToString() < B.ToString(); });
+
+	const float Distances[] = { 10.f, 30.f, 60.f, 100.f };
+	for (const FName& Id : Ids)
+	{
+		const FBVWeaponData* Data = Weapons.Find(Id);
+		if (!Data)
+		{
+			continue;
+		}
+		if (Data->BallisticsType == TEXT("throwable") || Data->BallisticsType == TEXT("melee"))
+		{
+			UE_LOG(LogBlackVeil, Log, TEXT("[TTK] %-12s (%s) special: see throwable/melee data"),
+				*Data->Id, *Data->BallisticsType);
+			continue;
+		}
+		const float Interval = Data->Rpm > 0.f ? 60.f / Data->Rpm : 0.f;
+		for (float Distance : Distances)
+		{
+			const float BaseDamage = FBVBallistics::DamageAtDistance(Data->DamageProfile, Distance);
+			const float ChestDamage = BaseDamage * FBVBallistics::ZoneMultiplier(*Data, TEXT("chest"));
+			const float HeadDamage = BaseDamage * FBVBallistics::ZoneMultiplier(*Data, TEXT("head"));
+			const int32 ChestShots = ChestDamage > 0.f ? FMath::CeilToInt(100.f / ChestDamage) : 0;
+			const int32 HeadShots = HeadDamage > 0.f ? FMath::CeilToInt(100.f / HeadDamage) : 0;
+			const float ChestTtk = ChestShots > 0 ? (ChestShots - 1) * Interval : -1.f;
+			const float HeadTtk = HeadShots > 0 ? (HeadShots - 1) * Interval : -1.f;
+			UE_LOG(LogBlackVeil, Log, TEXT("[TTK] %-12s %5.0fm chest %5.1f x%d = %.2fs | head %5.1f x%d = %.2fs"),
+				*Data->Id, Distance, ChestDamage, ChestShots, ChestTtk, HeadDamage, HeadShots, HeadTtk);
+		}
+	}
 }

@@ -55,6 +55,24 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "BV|Weapon|Gameplay")
 	EBVFireMode DefaultFireMode = EBVFireMode::FullAuto;
 
+	// U2: links this definition to a JSON weapon in Content/BlackVeil/Data
+	// (UBVWeaponDataSubsystem). NAME_None means "use WeaponId". When a JSON
+	// entry exists, its damage profile, spread/recoil patterns, ballistics
+	// type and handling numbers drive the component at runtime.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "BV|Weapon|Data")
+	FName WeaponDataId = NAME_None;
+
+	// U2: mirrored from the JSON ballistics section for definitions built
+	// from JSON (legacy DA assets leave these at defaults and keep working).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "BV|Weapon|Data|Ballistics")
+	FName BallisticsType = TEXT("hitscan");
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "BV|Weapon|Data|Ballistics")
+	int32 Pellets = 1;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "BV|Weapon|Data|Ballistics")
+	float WeaponRangeMeters = 0.0f; // <= 0: legacy 120 m trace
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "BV|Weapon|Gameplay")
 	bool bSupportsAuto = true;
 
@@ -132,4 +150,8 @@ struct BLACKVEIL_API FBVWeaponInstanceState
 
 	UPROPERTY(BlueprintReadWrite, Category = "BV|Weapon")
 	bool bInitialized = false;
+
+	// U2: attachment ids fitted to this weapon (one per attachment slot).
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Weapon|Attachments")
+	TArray<FName> AttachedAttachmentIds;
 };

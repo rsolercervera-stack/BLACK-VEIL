@@ -54,6 +54,10 @@
 		{
 			"Name": "CommonUI",
 			"Enabled": true
+		},
+		{
+			"Name": "IKRig",
+			"Enabled": true
 		}
 	],
 	"SupportedTargetPlatforms": [

@@ -28,6 +28,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BV|Movement")
 	void SetWantsAim(bool bNewWantsAim) { bWantsAim = bNewWantsAim; }
 
+	// U2: driven by the weapon component from JSON handling/ads numbers
+	// (handling.moveSpeedMultiplier, ads.moveSpeedMultiplier, attachments).
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Movement|Weapon")
+	float WeaponMoveSpeedMultiplier = 1.0f;
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Movement")
+	void SetWeaponMoveSpeedMultiplier(float NewMultiplier)
+	{
+		WeaponMoveSpeedMultiplier = FMath::Clamp(NewMultiplier, 0.05f, 2.0f);
+	}
+
 	UFUNCTION(BlueprintCallable, Category = "BV|Movement")
 	bool IsSprintingEffective() const;
 

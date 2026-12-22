@@ -121,6 +121,7 @@ float UBVMovementComponent::GetMaxSpeed() const
 	}
 
 	Speed *= GetMobilityFactor();
+	Speed *= WeaponMoveSpeedMultiplier; // U2: weapon handling weight
 	return FMath::Max(0.0f, Speed);
 }
 

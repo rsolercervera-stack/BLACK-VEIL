@@ -3,11 +3,13 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Weapons/BVWeaponDefinition.h"
+#include "Data/BVWeaponDataSubsystem.h" // U2: FBVWeaponData mirror stored per equipped weapon
 #include "Core/BVTypes.h"
 #include "TimerManager.h"
 #include "BVWeaponComponent.generated.h"
 
 class ABVWeaponBase;
+class ABVThrowableActor;
 class ABVImpactFlashActor;
 class UBVInventoryComponent;
 class USoundBase;
@@ -108,6 +110,49 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
 	FText GetCurrentDisplayName() const;
 
+	// --- U2: JSON data layer (damage profiles, attachments, specials) ---
+	/** Copies the JSON mirror of the equipped weapon. False for legacy
+	 *  DA-only weapons (VXR-4/P-17) with no matching JSON entry. */
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Data")
+	bool GetCurrentWeaponData(FBVWeaponData& OutData) const;
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Data")
+	bool IsCurrentThrowable() const;
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Data")
+	bool IsCurrentMelee() const;
+
+	/** Effective trace range of the equipped weapon in metres. */
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Data")
+	float GetCurrentRangeMeters() const;
+
+	/** Explicit ballistic damage (HP points) of the equipped weapon at a
+	 *  distance/zone from its JSON profile. 0 for legacy DA weapons. */
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Data")
+	float GetExplicitDamageAtDistance(float DistanceMeters, FName Zone) const;
+
+	/** Magazine size after attachment multipliers (ext_mag etc.). */
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Data")
+	int32 GetEffectiveMagazineSize() const;
+
+	// --- U2: attachments (one per slot; JSON mods multiply together) ---
+	/** Fits an attachment by JSON id. Refuses when the weapon has no JSON
+	 *  data, the attachment is unknown, or the weapon JSON does not allow it.
+	 *  Fitting an attachment of the same slot replaces the previous one. */
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Attachments")
+	bool AttachAttachment(FName AttachmentId);
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Attachments")
+	bool DetachAttachment(FName AttachmentId);
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Attachments")
+	TArray<FName> GetAttachedAttachments() const;
+
+	/** Aggregated multiplier for a mod key (adsTimeMult, recoilMult, ...).
+	 *  1.0 when no fitted attachment defines it. */
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Attachments")
+	float GetAttachmentMod(FName ModKey) const;
+
 	/** Recent-fire bloom (0..1) decaying after the last shot. */
 	float HeatBloom = 0.0f;
 
@@ -203,12 +248,46 @@ private:
 	void FinishBlocked();
 	bool CanFireInCurrentState() const;
 	bool PerformTraceFire(const FVector& Origin, const FVector& Direction);
-	bool ExecuteFire(const FVector& Origin, const FVector& BaseDirection);
+	bool ExecuteFire(const FVector& Origin, const FVector& BaseDirection, float ThrowableCookSeconds = 0.0f);
 	EBVSurfaceType ResolveSurfaceType(const FHitResult& Hit) const;
 	void ApplyRecoil();
 	void UpdateViewmodelTransform(float DeltaTime);
 	USoundBase* ResolveSound(const TSoftObjectPtr<USoundBase>& SoftSound, const TCHAR* FallbackPath) const;
 	void SpawnImpactFlash(const FHitResult& Hit, EBVSurfaceType Surface);
+
+	// --- U2 helpers ---
+	UBVWeaponDataSubsystem* GetDataSubsystem() const;
+	UBVWeaponDefinition* CreateTransientDefinitionFromJson(const FBVWeaponData& Data);
+	bool ResolveJsonDataForCurrentDefinition();
+	void RefreshDerivedStats();
+	float GetModValue(const TCHAR* ModKey, float DefaultValue = 1.0f) const;
+	float GetEffectiveFireIntervalSeconds() const;
+	float GetEffectiveRangeCm() const;
+	EBVFireMode MapJsonFireMode(const FString& Mode) const;
+	bool ExecuteThrowableThrow(const FVector& Origin, const FVector& Direction, float CookSeconds);
+	bool ExecuteMeleeSwing(const FVector& Origin, const FVector& Direction);
+	void ApplyCameraRecoilPattern(int32 ShotIndex);
+	void UpdateCameraRecoilRecovery(float DeltaTime);
+	void ContinuePerShellReload();
+	void ApplyAttachmentPresentation();
+
+	// --- U2 state ---
+	FBVWeaponData CurrentWeaponData;
+	bool bHasJsonData = false;
+	TMap<FString, float> AttachmentMods;
+	float BloomDegrees = 0.0f; // JSON spread bloom (degrees), decays in Tick
+	int32 ConsecutiveShots = 0; // recoil-pattern index base
+	float LastShotWorldTime = -100.0f;
+	float RecoilAccumPitchDeg = 0.0f; // camera recoil not yet recovered
+	float RecoilAccumYawDeg = 0.0f;
+	int32 BurstShotsRemaining = 0;
+	bool bPerShellReload = false;
+	bool bThrowableCooking = false;
+	float ThrowableCookStartWorldTime = 0.0f;
+	float AimStartWorldTime = -1.0f;
+	float LastSprintEndWorldTime = -100.0f; // JSON sprint-to-fire raise delay
+	bool bWasSprintingForRaise = false;
+	bool bLastAimingForStats = false;
 
 	TArray<TWeakObjectPtr<ABVImpactFlashActor>> ImpactFlashPool;
 	int32 NextImpactFlashIndex = 0;

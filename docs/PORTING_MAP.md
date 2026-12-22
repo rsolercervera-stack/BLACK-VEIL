@@ -245,7 +245,7 @@ assets con los Python de `Tools\Editor` vía `UnrealEditor-Cmd` (una vez compile
 4. **Plugins por fase**: IK Rig en U2 · PCG/Water/Impostor Baker en U5 · Animation Budget
    Allocator en U4 · StateTree solo con valor medido en 5.4.4.
 
-## 14. Registro U1 (arquitectura + marco de rendimiento) — IMPLEMENTADO SIN VALIDAR
+## 14. Registro U1 (arquitectura + marco de rendimiento) — IMPLEMENTADO Y VALIDADO
 
 - `UBVWeaponDataSubsystem` (GameInstance): carga y valida `Content/BlackVeil/Data/**.json`
   (armas/attachments/enemigos) con errores por archivo/campo; elemento inválido se omite y
@@ -258,5 +258,52 @@ assets con los Python de `Tools\Editor` vía `UnrealEditor-Cmd` (una vez compile
 - `Config/DefaultScalability.ini`: grupos @0–@4 (Bajo sin Lumen → Épico) con los
   presupuestos del encargo. La detección HW inicial (`RunHardwareBenchmark`) queda para
   enlazarla al primer arranque tras verificar su firma en la instalación 5.4.4 del PC.
-- **Siguiente paso del propietario**: `Scripts\Build.ps1` → si hay errores de API 5.4,
-  pegar `Tools\Logs\build-editor.log` para corregir en caliente antes de U2.
+- **Validación del propietario**: compilación VERDE en UE 5.4.4 (0 errores) sobre U0+U1.
+  El registro queda como histórico; la web se movió a `legacy-web/` tras esa
+  compilación (commit `06640cb`, renombrado puro).
+
+## 15. Registro U2 (jugador + armas tácticas + retroceso + accesorios) — IMPLEMENTADO SIN VALIDAR
+
+El sandbox sigue sin UE/VS/Windows: nada de U2 está compilado aquí. Validación
+pendiente en el PC del propietario (`Scripts\Build.ps1`); si hay errores de API
+5.4, pegar `Tools\Logs\build-editor.log` para corregir en caliente.
+
+- **Roster de 11 JSON = “10 armas tácticas”**: 8 de fuego (ak47, m4a1, mp5, m249,
+  kar98, rem870, glock17, deagle) + knife + frag + smoke. No se descarta ninguno:
+  el slot inicial es ak47 y las 11 entran en el loadout JSON-first. Las DA
+  `DA_VXR4`/`DA_P17` quedan como fallback si el JSON no carga (o si el Blueprint
+  asigna `WeaponDefinitions` a mano, que sigue teniendo prioridad) y sus rutas
+  legacy no se tocan.
+- **Capa JSON sobre `UBVWeaponComponent`** (sin duplicar el sistema que ya
+  compilaba): definiciones transitorias construidas desde JSON; daño explícito
+  por perfil dist×zona (`FBVBallistics`, espejo de `legacy-web` `ballistics.ts`)
+  mapeado a la intensidad 0..1 existente con `bUseExplicitDamage`; spread web
+  (hip/ADS, movimiento, sprint, salto, bloom en grados); retroceso por patrón
+  aplicado a la rotación de control con recuperación (solo jugador local);
+  pellets (rem870, 8 por tiro, 1 cartucho), cadencia `max(60/RPM, chamberTime)`
+  para sniper/escopeta, burst encolado en Tick, recarga por cartucho cancelable
+  de la escopeta, sprint-to-fire tras salir de sprint, breath-hold del kar98.
+- **Accesorios** (`AttachAttachment`/`DetachAttachment`): un montaje por slot
+  (`optic/grip/muzzle/mag`), validado contra `attachmentsAllowed` del arma;
+  mods multiplicativos (magSize, reloadTime, recoil, spreadAds, fov, adsTime,
+  moveSpeed, range, volume, flash…). Cámara: el FOV ADS y la velocidad de
+  transición salen de `ads.fovMultiplier`/`ads.time` del JSON. Movimiento:
+  multiplicador de velocidad de `handling`/`ads` aplicado en `GetMaxSpeed`.
+  Presentación procedural: óptica/punto rojo, mira ACOG, empuñadura y supresor
+  aparecen/desaparecen según lo montado (sin accesorio, miras de hierro).
+- **Especiales**: `ABVThrowableActor` (esfera BasicShapes, física real,
+  fusible; frag con daño radial + LOS por `throwable.damageProfile`, cocinable
+  manteniendo el gatillo; humo aparcado 15 s como placeholder blando) y melee
+  con arco/rango/backstab/lunge del JSON (pesado = ADS). Siluetas procedurales
+  nuevas para cuchillo, granada en mano y caja de cargador de la M249.
+- **Jugador/cámara**: cuerpo visible solo al mirar hacia abajo (sin clipping
+  en juego normal); canal de colisión `Weapon` (`ECC_GameTraceChannel1`, con
+  fallback a `ECC_Visibility`); plugin **IK Rig** habilitado (decisión por
+  fase); tests nuevos `BLACK VEIL.Weapons.BallisticsMath` y
+  `BLACK VEIL.Weapons.AttachmentStateSafe`; comando `Data.TTK`.
+- **Huecos honestos (no escondidos)**: el kar98 (tipo `projectile`) resuelve
+  hitscan con caída por perfil — proyectil con tiempo de vuelo queda para U4;
+  la penetración de materiales no se simula en el trace (solo existe el campo
+  en el JSON/TTK mental); `flashMult` no escala aún el flash procedural;
+  el humo es placeholder sin oclusión de visión IA (U4); sin mallas `.glb`
+  (procedural de motor, mismo patrón que U1).

@@ -95,8 +95,10 @@ void UBVCameraComponent::TickComponent(float DeltaTime, enum ELevelTick TickType
 	PreviousVerticalVelocity = Velocity.Z;
 
 	// FOV (ADS transition).
-	const float TargetFov = bIsAiming ? AimFieldOfView : BaseFieldOfView;
-	const float NewFov = FMath::FInterpTo(FieldOfView, TargetFov, DeltaTime, FMath::Max(0.1f, FovTransitionSpeed));
+	const float EffectiveAimFov = (AimFovOverride > 0.0f) ? AimFovOverride : AimFieldOfView;
+	const float EffectiveTransition = (AimTransitionOverride > 0.0f) ? AimTransitionOverride : FovTransitionSpeed;
+	const float TargetFov = bIsAiming ? EffectiveAimFov : BaseFieldOfView;
+	const float NewFov = FMath::FInterpTo(FieldOfView, TargetFov, DeltaTime, FMath::Max(0.1f, EffectiveTransition));
 	FieldOfView = NewFov;
 
 	// Head bob + breathing (procedural, frame-rate independent distance based).
@@ -149,4 +151,16 @@ void UBVCameraComponent::TickComponent(float DeltaTime, enum ELevelTick TickType
 		ShakeYaw,
 		CurrentLeanDegrees + ShakeRoll);
 	SetRelativeRotation(CameraRotation);
+}
+
+void UBVCameraComponent::SetAimOverrides(float InAimFieldOfView, float InTransitionSpeed)
+{
+	AimFovOverride = InAimFieldOfView;
+	AimTransitionOverride = InTransitionSpeed;
+}
+
+void UBVCameraComponent::ClearAimOverrides()
+{
+	AimFovOverride = -1.0f;
+	AimTransitionOverride = -1.0f;
 }

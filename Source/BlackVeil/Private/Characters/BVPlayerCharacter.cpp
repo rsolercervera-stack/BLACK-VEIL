@@ -160,6 +160,27 @@ void ABVPlayerCharacter::Tick(float DeltaSeconds)
 	}
 
 	UpdateLeanFromInput(DeltaSeconds);
+
+	// U2: body appears only when the player looks down at it.
+	if (bShowBodyWhenLookingDown)
+	{
+		const AController* Controller = GetController();
+		const float ControlPitch = Controller ? Controller->GetControlRotation().Pitch : 0.0f;
+		SetBodyVisible(ControlPitch < BodyShowPitchDegrees);
+	}
+}
+
+void ABVPlayerCharacter::SetBodyVisible(bool bVisible)
+{
+	if (bVisible == bBodyVisibleApplied)
+	{
+		return;
+	}
+	bBodyVisibleApplied = bVisible;
+	if (USkeletalMeshComponent* MeshComponent = GetMesh())
+	{
+		MeshComponent->SetVisibility(bVisible);
+	}
 }
 
 void ABVPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

@@ -136,6 +136,14 @@ UStaticMeshComponent* ABVWeaponBase::MakePart(FName Name, UStaticMesh* Mesh, con
 	Part->SetRelativeRotation(Rotation);
 	Part->SetRelativeScale3D(Scale);
 	AllPartComponents.Add(Part);
+	// U2: bucket attachment parts by their authored names for visibility.
+	{
+		const FString PartName = Name.ToString();
+		if (PartName.StartsWith(TEXT("Part_Scope"))) ScopeParts.Add(Part);
+		else if (PartName.StartsWith(TEXT("Part_Optic")) || PartName == TEXT("Part_RedDot")) OpticParts.Add(Part);
+		else if (PartName == TEXT("Part_Foregrip")) ForegripParts.Add(Part);
+		else if (PartName == TEXT("Part_Suppressor")) SuppressorParts.Add(Part);
+	}
 	if (bMetal)
 	{
 		MetalParts.Add(Part);
@@ -153,17 +161,32 @@ void ABVWeaponBase::BuildProceduralPresentation(EBVWeaponCategory Category, FNam
 	// scales below are centimetres / 100 along each axis (in the builders).
 	UStaticMesh* Cylinder = ResolveBasicMesh(CachedCylinderMesh, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	UStaticMesh* Sphere = ResolveBasicMesh(CachedSphereMesh, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* Cube = ResolveBasicMesh(CachedCubeMesh, TEXT("/Engine/BasicShapes/Cube.Cube")); // U2
 
 	if (Category == EBVWeaponCategory::Pistol)
 	{
 		BuildPistolSilhouette();
 	}
+	else if (Category == EBVWeaponCategory::Melee)
+	{
+		BuildMeleeSilhouette(); // U2
+	}
+	else if (Category == EBVWeaponCategory::Throwable)
+	{
+		BuildThrowableSilhouette(); // U2
+	}
 	else
 	{
-		const bool bIsShotgun = (Category == EBVWeaponCategory::Shotgun) || (WeaponId == FName(TEXT("R-12")));
-		const bool bIsPrecision = (Category == EBVWeaponCategory::PrecisionRifle) || (WeaponId == FName(TEXT("SR-8")));
-		const bool bCompact = (Category == EBVWeaponCategory::SubmachineGun) || (WeaponId == FName(TEXT("MPX-9")));
+		const bool bIsShotgun = (Category == EBVWeaponCategory::Shotgun) || (WeaponId == FName(TEXT("R-12"))) || (WeaponId == FName(TEXT("rem870")));
+		const bool bIsPrecision = (Category == EBVWeaponCategory::PrecisionRifle) || (WeaponId == FName(TEXT("SR-8"))) || (WeaponId == FName(TEXT("kar98")));
+		const bool bCompact = (Category == EBVWeaponCategory::SubmachineGun) || (WeaponId == FName(TEXT("MPX-9"))) || (WeaponId == FName(TEXT("mp5")));
 		BuildRifleSilhouette(bCompact, bIsShotgun, bIsPrecision);
+		if (Category == EBVWeaponCategory::LightMachineGun || WeaponId == FName(TEXT("m249")))
+		{
+			// U2: box magazine under the receiver (LMG silhouette cue).
+			MakePart(TEXT("Part_BoxMag"), Cube, FVector(6.0f, 0.0f, -6.5f), FRotator::ZeroRotator,
+				FVector(0.16f, 0.07f, 0.09f), false);
+		}
 	}
 
 	// HOTFIX 023A: tactical FP arms - sleeved forearms (two segments each),
@@ -182,7 +205,7 @@ void ABVWeaponBase::BuildProceduralPresentation(EBVWeaponCategory Category, FNam
 		ArmParts.Add(MakePart(TEXT("Part_FingersSupport"), Cube, FVector(6.5f, 0.0f, -5.5f),
 			FRotator(10.0f, 0.0f, 0.0f), FVector(0.05f, 0.04f, 0.035f), false));
 	}
-	else
+	else if (Category != EBVWeaponCategory::Melee && Category != EBVWeaponCategory::Throwable)
 	{
 		ArmParts.Add(MakePart(TEXT("Part_ForearmSupport"), Cylinder, FVector(23.0f, -9.0f, -13.0f),
 			FRotator(68.0f, 14.0f, 0.0f), FVector(0.072f, 0.072f, 0.30f), false));
@@ -200,6 +223,76 @@ void ABVWeaponBase::BuildProceduralPresentation(EBVWeaponCategory Category, FNam
 			FRotator(-14.0f, 0.0f, 0.0f), FVector(0.05f, 0.046f, 0.09f), false));
 	}
 
+}
+
+void ABVWeaponBase::BuildMeleeSilhouette()
+{
+	UStaticMesh* Cube = ResolveBasicMesh(CachedCubeMesh, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = ResolveBasicMesh(CachedCylinderMesh, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	const FRotator AxisX(90.0f, 0.0f, 0.0f);
+	// U2 combat knife placeholder: blade forward (+X), grip back. BasicShapes
+	// are 100 cm units, so scales are centimetres / 100.
+	MakePart(TEXT("Part_KnifeBlade"), Cube, FVector(13.0f, 0.0f, 0.0f), FRotator::ZeroRotator,
+		FVector(0.26f, 0.012f, 0.05f), true);
+	MakePart(TEXT("Part_KnifeTip"), Cube, FVector(27.5f, 0.0f, 0.9f), FRotator(0.0f, 0.0f, 16.0f),
+		FVector(0.05f, 0.012f, 0.04f), true);
+	MakePart(TEXT("Part_KnifeGuard"), Cube, FVector(-1.0f, 0.0f, 0.0f), FRotator::ZeroRotator,
+		FVector(0.02f, 0.03f, 0.09f), true);
+	MakePart(TEXT("Part_KnifeGrip"), Cylinder, FVector(-6.5f, 0.0f, 0.0f), AxisX,
+		FVector(0.035f, 0.035f, 0.11f), false);
+	if (MuzzleComponent)
+	{
+		MuzzleComponent->SetRelativeLocation(FVector(28.0f, 0.0f, 0.0f));
+	}
+}
+
+void ABVWeaponBase::BuildThrowableSilhouette()
+{
+	UStaticMesh* Cube = ResolveBasicMesh(CachedCubeMesh, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cylinder = ResolveBasicMesh(CachedCylinderMesh, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Sphere = ResolveBasicMesh(CachedSphereMesh, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	const FRotator AxisX(90.0f, 0.0f, 0.0f);
+	// U2 grenade-in-hand placeholder: body sphere, safety lever and pin ring.
+	MakePart(TEXT("Part_GrenadeBody"), Sphere, FVector(0.0f, 0.0f, -2.0f), FRotator::ZeroRotator,
+		FVector(0.085f, 0.085f, 0.105f), true);
+	MakePart(TEXT("Part_GrenadeLever"), Cube, FVector(1.5f, 0.0f, 4.0f), FRotator(0.0f, 0.0f, -18.0f),
+		FVector(0.09f, 0.015f, 0.018f), true);
+	MakePart(TEXT("Part_GrenadePin"), Cylinder, FVector(-3.0f, 2.0f, 5.0f), AxisX,
+		FVector(0.012f, 0.012f, 0.05f), true);
+	if (MuzzleComponent)
+	{
+		MuzzleComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 5.0f));
+	}
+}
+
+void ABVWeaponBase::SetAttachmentPresentation(bool bHasOptic, bool bHasScope, bool bHasForegrip, bool bHasSuppressor)
+{
+	bPresentationOptic = bHasOptic;
+	bPresentationScope = bHasScope;
+	bPresentationForegrip = bHasForegrip;
+	bPresentationSuppressor = bHasSuppressor;
+	ApplyAttachmentPartVisibility();
+}
+
+void ABVWeaponBase::ApplyAttachmentPartVisibility()
+{
+	const bool bShowOptic = bPresentationOptic && !bPresentationScope;
+	for (UStaticMeshComponent* Part : OpticParts)
+	{
+		if (Part) Part->SetVisibility(bShowOptic);
+	}
+	for (UStaticMeshComponent* Part : ScopeParts)
+	{
+		if (Part) Part->SetVisibility(bPresentationScope);
+	}
+	for (UStaticMeshComponent* Part : ForegripParts)
+	{
+		if (Part) Part->SetVisibility(bPresentationForegrip);
+	}
+	for (UStaticMeshComponent* Part : SuppressorParts)
+	{
+		if (Part) Part->SetVisibility(bPresentationSuppressor);
+	}
 }
 
 void ABVWeaponBase::BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bIsPrecision)
@@ -315,11 +408,9 @@ void ABVWeaponBase::BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bI
 		RedDotParts.Add(RedDot);
 		MakePart(TEXT("Part_Foregrip"), Cube, FVector(GX + 3.0f, 0.0f, -6.5f),
 			FRotator(-10.0f, 0.0f, 0.0f), FVector(0.035f, 0.04f, 0.07f), false);
-		if (bCompact)
-		{
-			MakePart(TEXT("Part_Suppressor"), Cylinder, FVector(GX + HandguardLen * 0.5f + BarrelLen + 6.0f, 0.0f, 1.5f),
-				AxisX, FVector(0.042f, 0.042f, 0.11f), true);
-		}
+		// U2: always built; shown only when a suppressor attachment is fitted.
+		MakePart(TEXT("Part_Suppressor"), Cylinder, FVector(GX + HandguardLen * 0.5f + BarrelLen + 6.0f, 0.0f, 1.5f),
+			AxisX, FVector(0.042f, 0.042f, 0.11f), true);
 	}
 
 	const float MuzzleX = GX + HandguardLen * 0.5f + BarrelLen + (bCompact ? 13.0f : 6.0f);
@@ -464,6 +555,8 @@ void ABVWeaponBase::ConfigurePresentationVisibility()
 			Part->SetVisibility(bLocalOwner);
 		}
 	}
+
+	ApplyAttachmentPartVisibility(); // U2: re-apply after (re)builds
 }
 
 void ABVWeaponBase::ApplyPresentationMaterials()

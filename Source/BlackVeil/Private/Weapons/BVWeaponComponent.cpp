@@ -16,6 +16,11 @@
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "Effects/BVImpactFlashActor.h"
+#include "Data/BVWeaponDataSubsystem.h" // U2
+#include "Weapons/BVThrowableActor.h" // U2
+#include "Weapons/BVBallistics.h" // U2
+#include "Camera/BVCameraComponent.h" // U2: ADS overrides
+#include "Engine/GameInstance.h" // U2: GetSubsystem<>
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 
@@ -89,6 +94,37 @@ void UBVWeaponComponent::EnsureDefaultDefinitions()
 		return;
 	}
 
+	// U2: JSON-first loadout. When Content/BlackVeil/Data/Weapons/*.json
+	// loaded in the data subsystem, build transient definitions from the
+	// full tactical roster (8 firearms + knife + frag + smoke = 11 entries;
+	// the "10 tactical weapons" request maps to the roster without dropping
+	// any entry). Blueprint-assigned definitions keep priority, and the
+	// legacy DA_VXR4/DA_P17 lab assets remain the fallback when the JSON
+	// data is unavailable (e.g. packaged build without the data files).
+	if (UBVWeaponDataSubsystem* DataSubsystem = GetDataSubsystem())
+	{
+		static const TCHAR* PreferredOrder[] = {
+			TEXT("ak47"), TEXT("m4a1"), TEXT("mp5"), TEXT("m249"), TEXT("kar98"), TEXT("rem870"),
+			TEXT("glock17"), TEXT("deagle"), TEXT("knife"), TEXT("frag"), TEXT("smoke")
+		};
+		for (const TCHAR* JsonId : PreferredOrder)
+		{
+			FBVWeaponData Data;
+			if (DataSubsystem->FindWeaponData(FName(JsonId), Data))
+			{
+				if (UBVWeaponDefinition* Definition = CreateTransientDefinitionFromJson(Data))
+				{
+					WeaponDefinitions.Add(Definition);
+				}
+			}
+		}
+		if (WeaponDefinitions.Num() > 0)
+		{
+			UE_LOG(LogBVWeapons, Log, TEXT("BV weapon component built U2 JSON loadout: %d weapons (ak47, m4a1, mp5, m249, kar98, rem870, glock17, deagle, knife, frag, smoke). Assign WeaponDefinitions in the editor to override."), WeaponDefinitions.Num());
+			return;
+		}
+	}
+
 	// Phase 012 root-cause fix: prefer the real generated DA assets so the
 	// player uses authored tuning (DA_VXR4 primary, DA_P17 secondary) even
 	// when the Blueprint loadout array is empty. Transient definitions are
@@ -149,6 +185,184 @@ void UBVWeaponComponent::EnsureDefaultDefinitions()
 		Pistol->NormalizedDamageIntensity = 0.45f;
 		WeaponDefinitions.Add(Pistol);
 	}
+}
+
+UBVWeaponDataSubsystem* UBVWeaponComponent::GetDataSubsystem() const
+{
+	UWorld* World = GetWorld();
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	return GameInstance ? GameInstance->GetSubsystem<UBVWeaponDataSubsystem>() : nullptr;
+}
+
+EBVWeaponCategory CategoryFromJsonClass(const FString& WeaponClass)
+{
+	if (WeaponClass == TEXT("smg")) return EBVWeaponCategory::SubmachineGun;
+	if (WeaponClass == TEXT("shotgun")) return EBVWeaponCategory::Shotgun;
+	if (WeaponClass == TEXT("pistol")) return EBVWeaponCategory::Pistol;
+	if (WeaponClass == TEXT("sniper")) return EBVWeaponCategory::PrecisionRifle;
+	if (WeaponClass == TEXT("lmg")) return EBVWeaponCategory::LightMachineGun;
+	if (WeaponClass == TEXT("melee")) return EBVWeaponCategory::Melee;
+	if (WeaponClass == TEXT("throwable")) return EBVWeaponCategory::Throwable;
+	return EBVWeaponCategory::AssaultRifle;
+}
+
+UBVWeaponDefinition* UBVWeaponComponent::CreateTransientDefinitionFromJson(const FBVWeaponData& Data)
+{
+	UBVWeaponDefinition* Definition = NewObject<UBVWeaponDefinition>(this,
+		*FString::Printf(TEXT("BV_Json_%s"), *Data.Id));
+	Definition->WeaponId = FName(*Data.Id);
+	Definition->WeaponDataId = FName(*Data.Id);
+	Definition->DisplayName = FText::FromString(Data.DisplayName.IsEmpty() ? Data.Id : Data.DisplayName);
+	Definition->Category = CategoryFromJsonClass(Data.WeaponClass);
+	Definition->MagazineSize = Data.MagazineSize;
+	// For throwables magazine.reserve is the carried count (frag 2, smoke 1).
+	Definition->StartingReserveAmmo = Data.MagazineReserve;
+	Definition->RoundsPerMinute = Data.Rpm;
+	Definition->ReloadDurationSeconds = (Data.ReloadTactical > 0.f) ? Data.ReloadTactical : 1.6f;
+	Definition->EmptyReloadDurationSeconds = (Data.ReloadEmpty > 0.f) ? Data.ReloadEmpty : Definition->ReloadDurationSeconds;
+	Definition->EquipDurationSeconds = (Data.EquipTime > 0.f) ? Data.EquipTime : 0.35f;
+	Definition->AimTransitionSeconds = (Data.AdsTime > 0.f) ? Data.AdsTime : 0.18f;
+	Definition->DefaultFireMode = MapJsonFireMode(Data.DefaultMode);
+	Definition->bSupportsAuto = false;
+	Definition->bSupportsSemi = false;
+	for (const FString& Mode : Data.FireModes)
+	{
+		if (Mode == TEXT("auto")) Definition->bSupportsAuto = true;
+		else if (Mode == TEXT("semi") || Mode == TEXT("bolt") || Mode == TEXT("pump") || Mode == TEXT("burst")) Definition->bSupportsSemi = true;
+	}
+	Definition->BaseSpreadDegrees = (Data.SpreadHipBase > 0.f) ? Data.SpreadHipBase : 1.2f;
+	Definition->AimSpreadMultiplier = (Data.SpreadHipBase > 0.01f)
+		? FMath::Clamp(Data.SpreadAdsBase / Data.SpreadHipBase, 0.02f, 2.0f) : 0.25f;
+	Definition->MoveSpreadMultiplier = 2.2f;
+	// Legacy intensity fallback (used only when there is no damage profile).
+	Definition->NormalizedDamageIntensity = (Data.DamageProfile.Num() > 0)
+		? FMath::Clamp(Data.DamageProfile[0].Dmg / 100.f, 0.05f, 1.0f) : 0.5f;
+	Definition->BallisticsType = Data.BallisticsType.IsEmpty() ? FName(TEXT("hitscan")) : FName(*Data.BallisticsType);
+	const bool bSpecial = (Definition->BallisticsType == TEXT("throwable") || Definition->BallisticsType == TEXT("melee"));
+	Definition->Pellets = bSpecial ? 0 : FMath::Max(1, Data.Pellets);
+	Definition->WeaponRangeMeters = Data.Range;
+	Definition->VisualRecoilPitchDegrees = (Data.RecoilPattern.Num() > 0)
+		? FMath::Clamp(Data.RecoilPattern[0].Y, 0.0f, 4.0f) : 0.8f;
+	switch (Definition->Category)
+	{
+	case EBVWeaponCategory::Pistol: Definition->VisualRecoilBackCentimeters = 1.5f; break;
+	case EBVWeaponCategory::Shotgun: Definition->VisualRecoilBackCentimeters = 3.5f; break;
+	case EBVWeaponCategory::LightMachineGun: Definition->VisualRecoilBackCentimeters = 3.0f; break;
+	case EBVWeaponCategory::PrecisionRifle: Definition->VisualRecoilBackCentimeters = 4.0f; break;
+	case EBVWeaponCategory::Melee:
+	case EBVWeaponCategory::Throwable: Definition->VisualRecoilBackCentimeters = 0.0f; break;
+	default: Definition->VisualRecoilBackCentimeters = 2.5f; break;
+	}
+	return Definition;
+}
+
+bool UBVWeaponComponent::ResolveJsonDataForCurrentDefinition()
+{
+	bHasJsonData = false;
+	CurrentWeaponData = FBVWeaponData();
+	if (!CurrentDefinition.IsValid())
+	{
+		return false;
+	}
+	UBVWeaponDataSubsystem* Subsystem = GetDataSubsystem();
+	if (!Subsystem)
+	{
+		return false;
+	}
+	const FName JsonId = CurrentDefinition->WeaponDataId.IsNone()
+		? CurrentDefinition->WeaponId : CurrentDefinition->WeaponDataId;
+	FBVWeaponData Data;
+	if (Subsystem->FindWeaponData(JsonId, Data))
+	{
+		CurrentWeaponData = Data;
+		bHasJsonData = true;
+	}
+	return bHasJsonData;
+}
+
+float UBVWeaponComponent::GetModValue(const TCHAR* ModKey, float DefaultValue) const
+{
+	if (const float* Found = AttachmentMods.Find(FString(ModKey)))
+	{
+		return *Found;
+	}
+	return DefaultValue;
+}
+
+void UBVWeaponComponent::RefreshDerivedStats()
+{
+	// Aggregate attachment multipliers (multiplicative per mod key).
+	AttachmentMods.Reset();
+	if (UBVWeaponDataSubsystem* Subsystem = GetDataSubsystem())
+	{
+		if (const FBVWeaponInstanceState* Instance = GetCurrentInstance())
+		{
+			for (const FName& AttachmentId : Instance->AttachedAttachmentIds)
+			{
+				FBVAttachmentData AttachmentData;
+				if (Subsystem->FindAttachmentData(AttachmentId, AttachmentData))
+				{
+					for (const TPair<FString, float>& Mod : AttachmentData.Mods)
+					{
+						float& Accumulated = AttachmentMods.FindOrAdd(Mod.Key, 1.0f);
+						Accumulated *= Mod.Value;
+					}
+				}
+			}
+		}
+	}
+
+	// Clamp the magazine to the attachment-scaled size.
+	if (FBVWeaponInstanceState* Instance = GetCurrentInstance())
+	{
+		const int32 EffectiveSize = GetEffectiveMagazineSize();
+		if (EffectiveSize > 0 && Instance->MagazineAmmo > EffectiveSize)
+		{
+			Instance->MagazineAmmo = EffectiveSize;
+		}
+	}
+
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return;
+	}
+
+	// Camera ADS overrides from JSON (FOV + transition speed).
+	if (UBVCameraComponent* BVCamera = Owner->FindComponentByClass<UBVCameraComponent>())
+	{
+		if (bHasJsonData && CurrentWeaponData.AdsFovMultiplier > 0.f)
+		{
+			const float AimFov = FMath::Clamp(
+				BVCamera->BaseFieldOfView * CurrentWeaponData.AdsFovMultiplier * GetModValue(TEXT("fovMultiplier")),
+				6.0f, 170.0f);
+			const float Transition = (CurrentWeaponData.AdsTime > 0.f)
+				? FMath::Clamp(2.5f / (CurrentWeaponData.AdsTime * GetModValue(TEXT("adsTimeMult"))), 2.0f, 25.0f)
+				: -1.0f;
+			BVCamera->SetAimOverrides(AimFov, Transition);
+		}
+		else
+		{
+			BVCamera->ClearAimOverrides();
+		}
+	}
+
+	// Movement speed from JSON handling/ads numbers.
+	if (UBVMovementComponent* Movement = Owner->FindComponentByClass<UBVMovementComponent>())
+	{
+		float Multiplier = 1.0f;
+		if (bHasJsonData)
+		{
+			Multiplier = CurrentWeaponData.MoveSpeedMultiplier * GetModValue(TEXT("moveSpeedMult"));
+			if (bAimingInput)
+			{
+				Multiplier *= CurrentWeaponData.AdsMoveSpeedMultiplier;
+			}
+		}
+		Movement->SetWeaponMoveSpeedMultiplier(Multiplier);
+	}
+
+	ApplyAttachmentPresentation();
 }
 
 void UBVWeaponComponent::InitializeInstancesIfNeeded()
@@ -300,6 +514,8 @@ bool UBVWeaponComponent::EquipSlot(int32 SlotIndex)
 
 	CurrentSlotIndex = SlotIndex;
 	CurrentDefinition = Definition;
+	ResolveJsonDataForCurrentDefinition();
+	RefreshDerivedStats();
 
 	if (FBVWeaponInstanceState* Instance = GetCurrentInstance())
 	{
@@ -316,6 +532,15 @@ bool UBVWeaponComponent::EquipSlot(int32 SlotIndex)
 	RecoilVelocity = FVector::ZeroVector;
 	SwayOffset = FVector::ZeroVector;
 	bHasLastControlRotation = false;
+	// U2 state reset (no bloom/recoil/burst outlives a weapon switch).
+	BloomDegrees = 0.0f;
+	ConsecutiveShots = 0;
+	BurstShotsRemaining = 0;
+	bPerShellReload = false;
+	bThrowableCooking = false;
+	RecoilAccumPitchDeg = 0.0f;
+	RecoilAccumYawDeg = 0.0f;
+	bLastAimingForStats = bAimingInput;
 
 	if (Definition->EquipDurationSeconds > 0.01f && World)
 	{
@@ -377,6 +602,19 @@ void UBVWeaponComponent::SetAimingInput(bool bNewAiming)
 	}
 	// Camera ADS is driven by the camera component reading its own aiming flag;
 	// the player character mirrors this input there.
+	if (bNewAiming != bLastAimingForStats)
+	{
+		bLastAimingForStats = bNewAiming;
+		if (bNewAiming)
+		{
+			AimStartWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+		}
+		else
+		{
+			AimStartWorldTime = -1.0f;
+		}
+		RefreshDerivedStats();
+	}
 }
 
 bool UBVWeaponComponent::CanFireInCurrentState() const
@@ -410,6 +648,19 @@ void UBVWeaponComponent::OnTriggerPressed()
 	{
 		return;
 	}
+	// U2: cookable throwable (frag) — holding the trigger burns fuse time;
+	// the throw itself happens on release (OnTriggerReleased).
+	if (IsCurrentThrowable() && bHasJsonData && CurrentWeaponData.bThrowableCookable)
+	{
+		bThrowableCooking = true;
+		ThrowableCookStartWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+		return;
+	}
+	// U2: burst weapons queue their burst; TickComponent spends the queue.
+	if (Mode == EBVFireMode::Burst)
+	{
+		BurstShotsRemaining = FMath::Max(1, bHasJsonData ? CurrentWeaponData.BurstCount : 3);
+	}
 	// PlayerPawn camera direction is resolved inside ExecuteFire via the camera.
 	FVector Origin = FVector::ZeroVector;
 	FVector Direction = FVector::ForwardVector;
@@ -429,6 +680,30 @@ void UBVWeaponComponent::OnTriggerPressed()
 void UBVWeaponComponent::OnTriggerReleased()
 {
 	bTriggerHeld = false;
+	BurstShotsRemaining = 0;
+	// U2: releasing a cooked throwable throws it with the remaining fuse.
+	if (bThrowableCooking)
+	{
+		bThrowableCooking = false;
+		const float CookSeconds = (GetWorld() ? GetWorld()->GetTimeSeconds() : ThrowableCookStartWorldTime)
+			- ThrowableCookStartWorldTime;
+		if (HasCurrentWeapon() && CanFireInCurrentState() && GetCurrentFireMode() != EBVFireMode::Safe)
+		{
+			FVector Origin = FVector::ZeroVector;
+			FVector Direction = FVector::ForwardVector;
+			if (UCameraComponent* Camera = GetOwner() ? GetOwner()->FindComponentByClass<UCameraComponent>() : nullptr)
+			{
+				Origin = Camera->GetComponentLocation();
+				Direction = Camera->GetComponentRotation().Vector();
+			}
+			else if (AActor* Owner = GetOwner())
+			{
+				Origin = Owner->GetActorLocation() + FVector(0.0, 0.0, 70.0);
+				Direction = Owner->GetActorForwardVector();
+			}
+			ExecuteFire(Origin, Direction, CookSeconds);
+		}
+	}
 }
 
 EBVSurfaceType UBVWeaponComponent::ResolveSurfaceType(const FHitResult& Hit) const
@@ -466,13 +741,62 @@ float UBVWeaponComponent::GetCurrentSpreadDegrees() const
 	{
 		return 5.0f;
 	}
+
+	AActor* Owner = GetOwner();
+	const UBVMovementComponent* MovementComp = Owner
+		? Cast<UBVMovementComponent>(Owner->FindComponentByClass<UCharacterMovementComponent>()) : nullptr;
+	const EBVGait Gait = MovementComp ? MovementComp->GetCurrentGait() : EBVGait::Walk;
+
+	// U2 JSON spread model (identical formula to the web build): hip<->ADS
+	// lerp, moving/sprint/jump penalties, crouch/prone scaling, then bloom.
+	// Attachment spreadAdsMult and sniper breath-hold tighten the ADS cone.
+	if (bHasJsonData && !IsCurrentThrowable() && !IsCurrentMelee())
+	{
+		const float AdsAmount = bAttachedToCamera ? AimBlendAmount : (bAimingInput ? 1.0f : 0.0f);
+		const float SpeedMps = Owner ? (Owner->GetVelocity().Size2D() / 100.0f) : 0.0f;
+		const bool bGrounded = MovementComp ? MovementComp->IsMovingOnGround() : true;
+		float Spread = FBVBallistics::ComputeSpreadDegrees(CurrentWeaponData, AdsAmount, SpeedMps,
+			Gait == EBVGait::Sprint, bGrounded,
+			Gait == EBVGait::Crouch, Gait == EBVGait::Prone, BloomDegrees);
+		if (AdsAmount > 0.01f)
+		{
+			Spread *= FMath::Lerp(1.0f, GetModValue(TEXT("spreadAdsMult")), FMath::Clamp(AdsAmount, 0.0f, 1.0f));
+			// Breath hold (scoped weapons): steady cone while the hold lasts.
+			if (CurrentWeaponData.ZoomLevels.Num() > 0 && CurrentWeaponData.BreathHoldTime > 0.f
+				&& AimStartWorldTime >= 0.0f)
+			{
+				if (const UWorld* World = GetWorld())
+				{
+					if (World->GetTimeSeconds() - AimStartWorldTime < CurrentWeaponData.BreathHoldTime)
+					{
+						Spread *= 0.35f;
+					}
+				}
+			}
+		}
+		if (const UBVCharacterConditionComponent* Condition = Owner ? Owner->FindComponentByClass<UBVCharacterConditionComponent>() : nullptr)
+		{
+			if (Condition->IsExhausted())
+			{
+				Spread *= 1.5f;
+			}
+		}
+		if (const UBVLocalizedDamageComponent* Damage = Owner ? Owner->FindComponentByClass<UBVLocalizedDamageComponent>() : nullptr)
+		{
+			if (!Damage->HasReliableGrip(false))
+			{
+				Spread *= 2.0f;
+			}
+		}
+		return FMath::Max(0.005f, Spread);
+	}
+
+	// Legacy DA path (unchanged behaviour for VXR-4 / P-17 lab assets).
 	float Spread = CurrentDefinition->BaseSpreadDegrees;
 	if (bAimingInput)
 	{
 		Spread *= CurrentDefinition->AimSpreadMultiplier;
 	}
-
-	AActor* Owner = GetOwner();
 	if (Owner)
 	{
 		const float Speed = Owner->GetVelocity().Size2D();
@@ -481,9 +805,8 @@ float UBVWeaponComponent::GetCurrentSpreadDegrees() const
 			const float MoveFactor = FMath::Clamp(Speed / 400.0f, 0.0f, 1.0f);
 			Spread *= FMath::Lerp(1.0f, CurrentDefinition->MoveSpreadMultiplier, MoveFactor);
 		}
-		if (const UBVMovementComponent* Movement = Cast<UBVMovementComponent>(Owner->FindComponentByClass<UCharacterMovementComponent>()))
+		if (MovementComp)
 		{
-			const EBVGait Gait = Movement->GetCurrentGait();
 			if (Gait == EBVGait::Crouch || Gait == EBVGait::Prone)
 			{
 				Spread *= 0.7f;
@@ -513,7 +836,7 @@ float UBVWeaponComponent::GetCurrentSpreadDegrees() const
 	return FMath::Max(0.05f, Spread);
 }
 
-bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseDirection)
+bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseDirection, float ThrowableCookSeconds)
 {
 	UBVWeaponDefinition* Definition = CurrentDefinition.Get();
 	FBVWeaponInstanceState* Instance = GetCurrentInstance();
@@ -551,6 +874,59 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 		return false;
 	}
 
+	// U2: per-shell (shotgun tube) reloads are cancelable by firing — the
+	// shells loaded so far stay in the tube, exactly like the web build.
+	if (WeaponState == EBVWeaponState::Reloading && bPerShellReload)
+	{
+		World->GetTimerManager().ClearTimer(ReloadTimerHandle);
+		bPerShellReload = false;
+		SetWeaponState(bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle);
+	}
+
+	// U2 specials: throwables and melee never touch the magazine model.
+	if (IsCurrentThrowable())
+	{
+		if (!CanFireInCurrentState())
+		{
+			return false;
+		}
+		NextFireWorldTime = Now + 0.35f;
+		const bool bThrown = ExecuteThrowableThrow(Origin, BaseDirection, ThrowableCookSeconds);
+		SetWeaponState(bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle);
+		return bThrown;
+	}
+	if (IsCurrentMelee())
+	{
+		if (!CanFireInCurrentState())
+		{
+			return false;
+		}
+		const float SwingSeconds = bAimingInput
+			? FMath::Max(0.05f, CurrentWeaponData.MeleeHeavyTime)
+			: FMath::Max(0.05f, CurrentWeaponData.MeleeSwingTime);
+		NextFireWorldTime = Now + SwingSeconds;
+		const bool bSwung = ExecuteMeleeSwing(Origin, BaseDirection);
+		SetWeaponState(bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle);
+		return bSwung;
+	}
+
+	// U2 sprint-to-fire raise delay (local player, JSON weapons only).
+	if (bHasJsonData && CurrentWeaponData.SprintToFireTime > 0.0f)
+	{
+		const APawn* OwnerPawn = Cast<APawn>(Owner);
+		if (OwnerPawn && Cast<APlayerController>(OwnerPawn->GetController())
+			&& (Now - LastSprintEndWorldTime) < CurrentWeaponData.SprintToFireTime
+			&& LastSprintEndWorldTime > -50.0f)
+		{
+			if (bFireDiagnosticsEnabled)
+			{
+				UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG sprint-to-fire raise delay (%.2fs of %.2fs)."),
+					Now - LastSprintEndWorldTime, CurrentWeaponData.SprintToFireTime);
+			}
+			return false;
+		}
+	}
+
 	const EBVWeaponState PreviousState = WeaponState;
 
 	// Dry fire: explicit sound slot, no negative ammo, no state corruption.
@@ -571,14 +947,45 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 		return false;
 	}
 
-	NextFireWorldTime = Now + Definition->GetFireIntervalSeconds();
+	NextFireWorldTime = Now + GetEffectiveFireIntervalSeconds();
 
-	const float SpreadRad = FMath::DegreesToRadians(GetCurrentSpreadDegrees());
-	FRandomStream SpreadStream(FMath::RandRange(0, MAX_int32) + ++FireEventCounter);
-	const FVector FireDirection = SpreadStream.VRandCone(BaseDirection.GetSafeNormal(), SpreadRad);
+	// U2: pellets (shotgun) each get their own cone; one trigger pull still
+	// consumes exactly one shell. Non-pellet weapons fire a single trace.
+	const int32 PelletCount = bHasJsonData
+		? FMath::Max(1, CurrentWeaponData.Pellets)
+		: FMath::Max(1, Definition->Pellets);
+	const float GeneralConeRad = FMath::DegreesToRadians(GetCurrentSpreadDegrees());
+	float PelletConeRad = GeneralConeRad;
+	if (bHasJsonData && PelletCount > 1)
+	{
+		const float PelletDegrees = bAimingInput ? CurrentWeaponData.PelletSpreadAds : CurrentWeaponData.PelletSpreadHip;
+		if (PelletDegrees > 0.0f)
+		{
+			PelletConeRad = FMath::DegreesToRadians(PelletDegrees);
+		}
+	}
 
 	const int32 AmmoBefore = Instance->MagazineAmmo;
-	const bool bTraceConsumedAmmo = PerformTraceFire(Origin, FireDirection);
+	const int32 ShotIndex = ConsecutiveShots;
+	int32 PelletsFired = 0;
+	for (int32 PelletIndex = 0; PelletIndex < PelletCount; ++PelletIndex)
+	{
+		FRandomStream SpreadStream(FMath::RandRange(0, MAX_int32) + (++FireEventCounter) * 7 + PelletIndex * 131);
+		const float ConeRad = (PelletCount > 1) ? PelletConeRad : GeneralConeRad;
+		const FVector FireDirection = (ConeRad > 0.0001f)
+			? SpreadStream.VRandCone(BaseDirection.GetSafeNormal(), ConeRad)
+			: BaseDirection.GetSafeNormal();
+		if (PerformTraceFire(Origin, FireDirection))
+		{
+			++PelletsFired;
+		}
+		else
+		{
+			break; // close-geometry block: no round spent
+		}
+	}
+	const bool bTraceConsumedAmmo = PelletsFired > 0;
+
 	if (bTraceConsumedAmmo)
 	{
 		Instance->MagazineAmmo = FMath::Max(0, Instance->MagazineAmmo - 1);
@@ -590,7 +997,10 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 			: TEXT("/Game/BlackVeil/Audio/S_BV_RifleFire.S_BV_RifleFire");
 		if (USoundBase* FireSound = ResolveSound(Definition->FireSound, FireFallback))
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, FireSound, MuzzleLocation, FRotator::ZeroRotator, GetBVEffectsVolume(this), FMath::RandRange(0.95f, 1.05f));
+			// U2: suppressor volumeMult quiets the shot (hearing radius in JSON).
+			const float VolumeMult = GetModValue(TEXT("volumeMult"));
+			UGameplayStatics::PlaySoundAtLocation(this, FireSound, MuzzleLocation, FRotator::ZeroRotator,
+				GetBVEffectsVolume(this) * VolumeMult, FMath::RandRange(0.95f, 1.05f));
 		}
 		else if (bFireDiagnosticsEnabled)
 		{
@@ -600,13 +1010,27 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 		{
 			CurrentWeaponActor->PlayMuzzleFlash();
 		}
-		HeatBloom = FMath::Min(1.0f, HeatBloom + 0.38f); // HOTFIX 023D
+		if (bHasJsonData)
+		{
+			BloomDegrees = FMath::Min(CurrentWeaponData.SpreadMaxBloom, BloomDegrees + CurrentWeaponData.SpreadPerShotBloom);
+			ApplyCameraRecoilPattern(ShotIndex);
+		}
+		else
+		{
+			HeatBloom = FMath::Min(1.0f, HeatBloom + 0.38f); // HOTFIX 023D
+		}
+		++ConsecutiveShots;
+		LastShotWorldTime = Now;
+		if (GetCurrentFireMode() == EBVFireMode::Burst && BurstShotsRemaining > 0)
+		{
+			--BurstShotsRemaining;
+		}
 		OnWeaponFiredNative.Broadcast(Definition->WeaponId, MuzzleLocation);
 		ApplyRecoil();
 		if (bFireDiagnosticsEnabled)
 		{
-			UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG shot CONFIRMED: weapon=%s ammo %d -> %d (reserve %d)."),
-				*Definition->WeaponId.ToString(), AmmoBefore, Instance->MagazineAmmo, GetReserveAmmo());
+			UE_LOG(LogBVWeapons, Log, TEXT("BV FIRE-DIAG shot CONFIRMED: weapon=%s ammo %d -> %d (reserve %d, pellets %d)."),
+				*Definition->WeaponId.ToString(), AmmoBefore, Instance->MagazineAmmo, GetReserveAmmo(), PelletsFired);
 		}
 	}
 	else if (bFireDiagnosticsEnabled)
@@ -642,9 +1066,17 @@ bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& 
 	}
 
 	const FVector Start = Origin + Direction * 5.0f;
-	const FVector End = Origin + Direction * 12000.0f;
+	// U2: per-weapon range from JSON ballistics (rangeMult from attachments).
+	const FVector End = Origin + Direction * GetEffectiveRangeCm();
 	FHitResult Hit;
-	const bool bHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params);
+	// U2: custom "Weapon" channel first (DefaultEngine.ini), with the legacy
+	// Visibility channel as fallback for geometry profiles that ignore the
+	// custom channel — a paying full-auto miss costs one extra trace.
+	bool bHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_GameTraceChannel1, Params);
+	if (!bHit)
+	{
+		bHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params);
+	}
 
 	if (bFireDiagnosticsEnabled)
 	{
@@ -691,6 +1123,23 @@ bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& 
 		HitInfo.SurfaceNormal = Hit.ImpactNormal;
 		HitInfo.Category = EBVHitCategory::Ballistic;
 		HitInfo.Intensity = CurrentDefinition->NormalizedDamageIntensity;
+		HitInfo.ImpactPoint = Hit.ImpactPoint;
+		HitInfo.HitDistance = Distance;
+		if (bHasJsonData && CurrentWeaponData.DamageProfile.Num() > 0)
+		{
+			// U2: explicit damage from the JSON profile (distance falloff x
+			// bone-zone multiplier), mapped onto the 0..1 intensity scale.
+			const FString HitZoneStr = FBVBallistics::ResolveZoneFromBone(Hit.BoneName);
+			HitInfo.HitZone = FName(*HitZoneStr);
+			const float ExplicitDamage = FBVBallistics::DamageAtDistance(CurrentWeaponData.DamageProfile, Distance / 100.0f)
+				* FBVBallistics::ZoneMultiplier(CurrentWeaponData, HitZoneStr);
+			HitInfo.Intensity = FBVBallistics::IntensityFromDamage(ExplicitDamage);
+			HitInfo.bUseExplicitDamage = true;
+		}
+		else
+		{
+			HitInfo.HitZone = FName(*FBVBallistics::ResolveZoneFromBone(Hit.BoneName));
+		}
 		HitInfo.ReactionProfile = EBVRealismProfile::Tactical;
 		if (const UBVLocalizedDamageComponent* VictimDamage = HitActor->FindComponentByClass<UBVLocalizedDamageComponent>())
 		{
@@ -787,12 +1236,18 @@ bool UBVWeaponComponent::StartReload()
 	{
 		return false;
 	}
-	if (Instance->MagazineAmmo >= Definition->MagazineSize || GetReserveAmmo() <= 0)
+	if (IsCurrentThrowable() || IsCurrentMelee())
+	{
+		return false; // no magazine to reload (U2 specials)
+	}
+	const int32 EffectiveSize = GetEffectiveMagazineSize();
+	if (Instance->MagazineAmmo >= EffectiveSize || GetReserveAmmo() <= 0)
 	{
 		return false;
 	}
 
 	ClearActionTimers();
+	bPerShellReload = false;
 	SetWeaponState(EBVWeaponState::Reloading);
 
 	if (USoundBase* ReloadSound = ResolveSound(Definition->ReloadSound, TEXT("/Game/BlackVeil/Audio/S_BV_WeaponReload.S_BV_WeaponReload")))
@@ -801,11 +1256,25 @@ bool UBVWeaponComponent::StartReload()
 		UGameplayStatics::PlaySoundAtLocation(this, ReloadSound, SoundLocation, FRotator::ZeroRotator, GetBVEffectsVolume(this));
 	}
 
-	const float Duration = (Instance->MagazineAmmo <= 0) ? Definition->EmptyReloadDurationSeconds : Definition->ReloadDurationSeconds;
-	if (UWorld* World = GetWorld())
+	UWorld* World = GetWorld();
+	if (!World)
 	{
-		World->GetTimerManager().SetTimer(ReloadTimerHandle, this, &UBVWeaponComponent::FinishReload, FMath::Max(0.05f, Duration), false);
+		return true;
 	}
+
+	// U2: shotgun tube reload — one shell per interval until full/empty,
+	// cancelable by firing (see ExecuteFire).
+	if (bHasJsonData && CurrentWeaponData.ReloadPerShell > 0.01f)
+	{
+		bPerShellReload = true;
+		const float PerShell = FMath::Max(0.05f, CurrentWeaponData.ReloadPerShell * GetModValue(TEXT("reloadTimeMult")));
+		World->GetTimerManager().SetTimer(ReloadTimerHandle, this, &UBVWeaponComponent::ContinuePerShellReload, PerShell, false);
+		return true;
+	}
+
+	const float BaseDuration = (Instance->MagazineAmmo <= 0) ? Definition->EmptyReloadDurationSeconds : Definition->ReloadDurationSeconds;
+	const float Duration = BaseDuration * GetModValue(TEXT("reloadTimeMult")); // U2: ext_mag slows reloads
+	World->GetTimerManager().SetTimer(ReloadTimerHandle, this, &UBVWeaponComponent::FinishReload, FMath::Max(0.05f, Duration), false);
 	return true;
 }
 
@@ -815,7 +1284,7 @@ void UBVWeaponComponent::FinishReload()
 	FBVWeaponInstanceState* Instance = GetCurrentInstance();
 	if (Definition && Instance)
 	{
-		const int32 Needed = FMath::Max(0, Definition->MagazineSize - Instance->MagazineAmmo);
+		const int32 Needed = FMath::Max(0, GetEffectiveMagazineSize() - Instance->MagazineAmmo); // U2: attachment-scaled size
 		const int32 Reserve = GetReserveAmmo();
 		const int32 Transfer = FMath::Min(Needed, Reserve);
 		if (Transfer > 0)
@@ -841,7 +1310,8 @@ void UBVWeaponComponent::InspectWeapon()
 	SetWeaponState(EBVWeaponState::Inspecting);
 	if (UWorld* World = GetWorld())
 	{
-		World->GetTimerManager().SetTimer(InspectTimerHandle, this, &UBVWeaponComponent::FinishInspect, 1.4f, false);
+		const float InspectDuration = (bHasJsonData && CurrentWeaponData.InspectDuration > 0.0f) ? CurrentWeaponData.InspectDuration : 1.4f; // U2
+		World->GetTimerManager().SetTimer(InspectTimerHandle, this, &UBVWeaponComponent::FinishInspect, InspectDuration, false);
 	}
 }
 
@@ -861,19 +1331,40 @@ void UBVWeaponComponent::CycleFireMode()
 	{
 		return;
 	}
+	// U2: JSON mode list drives cycling (bolt/pump/throw/melee collapse to
+	// SemiAuto internally; cadence comes from RPM/chamber time).
 	TArray<EBVFireMode> Modes;
 	Modes.Add(EBVFireMode::Safe);
-	if (Definition->bSupportsSemi)
+	if (bHasJsonData)
 	{
-		Modes.Add(EBVFireMode::SemiAuto);
+		for (const FString& Mode : CurrentWeaponData.FireModes)
+		{
+			const EBVFireMode Mapped = MapJsonFireMode(Mode);
+			if (!Modes.Contains(Mapped))
+			{
+				Modes.Add(Mapped);
+			}
+		}
 	}
-	if (Definition->bSupportsAuto)
+	else
 	{
-		Modes.Add(EBVFireMode::FullAuto);
+		if (Definition->bSupportsSemi)
+		{
+			Modes.Add(EBVFireMode::SemiAuto);
+		}
+		if (Definition->bSupportsAuto)
+		{
+			Modes.Add(EBVFireMode::FullAuto);
+		}
+	}
+	if (Modes.Num() <= 1)
+	{
+		return;
 	}
 	const int32 CurrentIndex = Modes.IndexOfByKey(Instance->CurrentFireMode);
 	const int32 NextIndex = (CurrentIndex == INDEX_NONE) ? 0 : ((CurrentIndex + 1) % Modes.Num());
 	Instance->CurrentFireMode = Modes[NextIndex];
+	BurstShotsRemaining = 0;
 	OnFireModeChanged.Broadcast(Instance->CurrentFireMode);
 }
 
@@ -955,7 +1446,17 @@ bool UBVWeaponComponent::FireAtPoint(const FVector& TargetPoint)
 
 int32 UBVWeaponComponent::GetMagazineSize() const
 {
-	return CurrentDefinition.IsValid() ? CurrentDefinition->MagazineSize : 0;
+	return GetEffectiveMagazineSize();
+}
+
+int32 UBVWeaponComponent::GetEffectiveMagazineSize() const
+{
+	if (!CurrentDefinition.IsValid() || IsCurrentThrowable() || IsCurrentMelee())
+	{
+		return 0;
+	}
+	const float Mult = GetModValue(TEXT("magSizeMult"));
+	return FMath::Max(1, FMath::RoundToInt(CurrentDefinition->MagazineSize * Mult));
 }
 
 int32 UBVWeaponComponent::GetMagazineAmmo() const
@@ -990,9 +1491,10 @@ void UBVWeaponComponent::ApplyRecoil()
 	{
 		return;
 	}
-	RecoilVelocity.X -= CurrentDefinition->VisualRecoilBackCentimeters * 14.0f;
-	RecoilOffset.X -= CurrentDefinition->VisualRecoilBackCentimeters * 0.35f;
-	RecoilPitchVelocity += CurrentDefinition->VisualRecoilPitchDegrees * 26.0f;
+	const float RecoilMult = GetModValue(TEXT("recoilMult")); // U2: attachments (foregrip/suppressor)
+	RecoilVelocity.X -= CurrentDefinition->VisualRecoilBackCentimeters * 14.0f * RecoilMult;
+	RecoilOffset.X -= CurrentDefinition->VisualRecoilBackCentimeters * 0.35f * RecoilMult;
+	RecoilPitchVelocity += CurrentDefinition->VisualRecoilPitchDegrees * 26.0f * RecoilMult;
 }
 
 void UBVWeaponComponent::UpdateViewmodelTransform(float DeltaTime)
@@ -1049,29 +1551,69 @@ void UBVWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	UpdateViewmodelTransform(DeltaTime);
+
+	// U2: JSON bloom recovery (deg/s) alongside the legacy HeatBloom decay.
+	if (bHasJsonData)
+	{
+		const float Recovery = (CurrentWeaponData.SpreadBloomRecovery > 0.0f)
+			? CurrentWeaponData.SpreadBloomRecovery : 4.0f;
+		BloomDegrees = FMath::Max(0.0f, BloomDegrees - Recovery * DeltaTime);
+	}
 	HeatBloom = FMath::Max(0.0f, HeatBloom - DeltaTime * 1.6f); // HOTFIX 023D: bloom decay
 
-	if (bTriggerHeld && GetCurrentFireMode() == EBVFireMode::FullAuto && CanFireInCurrentState())
+	UpdateCameraRecoilRecovery(DeltaTime);
+
+	UWorld* World = GetWorld();
+	const float Now = World ? World->GetTimeSeconds() : 0.0f;
+
+	// Aim-start clock (sniper breath hold) edge tracking.
+	if (bAimingInput && AimStartWorldTime < 0.0f)
 	{
-		UWorld* World = GetWorld();
-		if (World && World->GetTimeSeconds() >= NextFireWorldTime)
-		{
-			FVector Origin = FVector::ZeroVector;
-			FVector Direction = FVector::ForwardVector;
-			if (UCameraComponent* Camera = GetOwner() ? GetOwner()->FindComponentByClass<UCameraComponent>() : nullptr)
-			{
-				Origin = Camera->GetComponentLocation();
-				Direction = Camera->GetComponentRotation().Vector();
-			}
-			else if (AActor* Owner = GetOwner())
-			{
-				Origin = Owner->GetActorLocation() + FVector(0.0, 0.0, 70.0);
-				const APawn* OwnerPawn = Cast<APawn>(Owner);
-				Direction = OwnerPawn ? OwnerPawn->GetActorForwardVector() : FVector::ForwardVector;
-			}
-			ExecuteFire(Origin, Direction);
-		}
+		AimStartWorldTime = Now;
 	}
+	else if (!bAimingInput)
+	{
+		AimStartWorldTime = -1.0f;
+	}
+
+	// Sprint-exit edge for the JSON sprint-to-fire raise delay.
+	bool bSprintingNow = false;
+	if (const UBVMovementComponent* Movement = Cast<UBVMovementComponent>(GetOwner() ? GetOwner()->FindComponentByClass<UCharacterMovementComponent>() : nullptr))
+	{
+		bSprintingNow = (Movement->GetCurrentGait() == EBVGait::Sprint);
+	}
+	if (bWasSprintingForRaise && !bSprintingNow)
+	{
+		LastSprintEndWorldTime = Now;
+	}
+	bWasSprintingForRaise = bSprintingNow;
+
+	// Automatic fire (FullAuto held trigger, queued Burst) at cadence.
+	if (!World || Now < NextFireWorldTime || !CanFireInCurrentState())
+	{
+		return;
+	}
+	const EBVFireMode Mode = GetCurrentFireMode();
+	const bool bAutoDue = bTriggerHeld && Mode == EBVFireMode::FullAuto;
+	const bool bBurstDue = (Mode == EBVFireMode::Burst && BurstShotsRemaining > 0);
+	if (!bAutoDue && !bBurstDue)
+	{
+		return;
+	}
+	FVector Origin = FVector::ZeroVector;
+	FVector Direction = FVector::ForwardVector;
+	if (UCameraComponent* Camera = GetOwner() ? GetOwner()->FindComponentByClass<UCameraComponent>() : nullptr)
+	{
+		Origin = Camera->GetComponentLocation();
+		Direction = Camera->GetComponentRotation().Vector();
+	}
+	else if (AActor* Owner = GetOwner())
+	{
+		Origin = Owner->GetActorLocation() + FVector(0.0, 0.0, 70.0);
+		const APawn* OwnerPawn = Cast<APawn>(Owner);
+		Direction = OwnerPawn ? OwnerPawn->GetActorForwardVector() : FVector::ForwardVector;
+	}
+	ExecuteFire(Origin, Direction);
 }
 
 FText UBVWeaponComponent::GetCurrentDisplayName() const
@@ -1096,6 +1638,465 @@ USoundBase* UBVWeaponComponent::ResolveSound(const TSoftObjectPtr<USoundBase>& S
 		return LoadObject<USoundBase>(nullptr, FallbackPath);
 	}
 	return nullptr;
+}
+
+EBVFireMode UBVWeaponComponent::MapJsonFireMode(const FString& Mode) const
+{
+	if (Mode == TEXT("auto")) return EBVFireMode::FullAuto;
+	if (Mode == TEXT("burst")) return EBVFireMode::Burst;
+	if (Mode == TEXT("safe")) return EBVFireMode::Safe;
+	return EBVFireMode::SemiAuto; // semi, bolt, pump, throw, melee
+}
+
+bool UBVWeaponComponent::GetCurrentWeaponData(FBVWeaponData& OutData) const
+{
+	if (!bHasJsonData)
+	{
+		return false;
+	}
+	OutData = CurrentWeaponData;
+	return true;
+}
+
+bool UBVWeaponComponent::IsCurrentThrowable() const
+{
+	if (bHasJsonData)
+	{
+		return CurrentWeaponData.BallisticsType == TEXT("throwable");
+	}
+	return CurrentDefinition.IsValid() && CurrentDefinition->BallisticsType == TEXT("throwable");
+}
+
+bool UBVWeaponComponent::IsCurrentMelee() const
+{
+	if (bHasJsonData)
+	{
+		return CurrentWeaponData.BallisticsType == TEXT("melee");
+	}
+	return CurrentDefinition.IsValid() && CurrentDefinition->BallisticsType == TEXT("melee");
+}
+
+float UBVWeaponComponent::GetEffectiveRangeCm() const
+{
+	if (!CurrentDefinition.IsValid())
+	{
+		return 12000.0f;
+	}
+	float RangeCm = 0.0f;
+	if (bHasJsonData && CurrentWeaponData.Range > 0.f)
+	{
+		RangeCm = CurrentWeaponData.Range * 100.f;
+	}
+	else if (CurrentDefinition->WeaponRangeMeters > 0.f)
+	{
+		RangeCm = CurrentDefinition->WeaponRangeMeters * 100.f;
+	}
+	if (RangeCm <= 0.f)
+	{
+		return 12000.0f; // legacy trace length
+	}
+	return RangeCm * GetModValue(TEXT("rangeMult"));
+}
+
+float UBVWeaponComponent::GetCurrentRangeMeters() const
+{
+	return GetEffectiveRangeCm() / 100.f;
+}
+
+float UBVWeaponComponent::GetEffectiveFireIntervalSeconds() const
+{
+	if (bHasJsonData)
+	{
+		return FBVBallistics::ShotIntervalSeconds(CurrentWeaponData);
+	}
+	return CurrentDefinition.IsValid() ? CurrentDefinition->GetFireIntervalSeconds() : 0.1f;
+}
+
+float UBVWeaponComponent::GetExplicitDamageAtDistance(float DistanceMeters, FName Zone) const
+{
+	if (!bHasJsonData)
+	{
+		return 0.f;
+	}
+	return FBVBallistics::DamageAtDistance(CurrentWeaponData.DamageProfile, DistanceMeters)
+		* FBVBallistics::ZoneMultiplier(CurrentWeaponData, Zone.ToString());
+}
+
+bool UBVWeaponComponent::AttachAttachment(FName AttachmentId)
+{
+	FBVWeaponInstanceState* Instance = GetCurrentInstance();
+	if (!Instance || !bHasJsonData || IsCurrentThrowable() || IsCurrentMelee())
+	{
+		return false;
+	}
+	UBVWeaponDataSubsystem* Subsystem = GetDataSubsystem();
+	if (!Subsystem)
+	{
+		return false;
+	}
+	FBVAttachmentData AttachmentData;
+	if (!Subsystem->FindAttachmentData(AttachmentId, AttachmentData))
+	{
+		UE_LOG(LogBVWeapons, Warning, TEXT("BV attach refused: unknown attachment '%s'."), *AttachmentId.ToString());
+		return false;
+	}
+	if (CurrentWeaponData.AttachmentsAllowed.Num() > 0
+		&& !CurrentWeaponData.AttachmentsAllowed.Contains(AttachmentId.ToString()))
+	{
+		UE_LOG(LogBVWeapons, Warning, TEXT("BV attach refused: %s does not allow attachment '%s'."),
+			*GetCurrentWeaponId().ToString(), *AttachmentId.ToString());
+		return false;
+	}
+	// One attachment per slot: drop any fitted part using the same slot.
+	if (!AttachmentData.Slot.IsEmpty())
+	{
+		for (int32 i = Instance->AttachedAttachmentIds.Num() - 1; i >= 0; --i)
+		{
+			FBVAttachmentData Existing;
+			if (Subsystem->FindAttachmentData(Instance->AttachedAttachmentIds[i], Existing)
+				&& Existing.Slot == AttachmentData.Slot)
+			{
+				Instance->AttachedAttachmentIds.RemoveAt(i);
+			}
+		}
+	}
+	if (!Instance->AttachedAttachmentIds.Contains(AttachmentId))
+	{
+		Instance->AttachedAttachmentIds.Add(AttachmentId);
+	}
+	RefreshDerivedStats();
+	BroadcastAmmo();
+	UE_LOG(LogBVWeapons, Log, TEXT("BV attached %s (slot %s) to %s."),
+		*AttachmentId.ToString(), *AttachmentData.Slot, *GetCurrentWeaponId().ToString());
+	return true;
+}
+
+bool UBVWeaponComponent::DetachAttachment(FName AttachmentId)
+{
+	FBVWeaponInstanceState* Instance = GetCurrentInstance();
+	if (!Instance || !Instance->AttachedAttachmentIds.Contains(AttachmentId))
+	{
+		return false;
+	}
+	Instance->AttachedAttachmentIds.Remove(AttachmentId);
+	RefreshDerivedStats();
+	BroadcastAmmo();
+	return true;
+}
+
+TArray<FName> UBVWeaponComponent::GetAttachedAttachments() const
+{
+	if (const FBVWeaponInstanceState* Instance = GetCurrentInstance())
+	{
+		return Instance->AttachedAttachmentIds;
+	}
+	return TArray<FName>();
+}
+
+float UBVWeaponComponent::GetAttachmentMod(FName ModKey) const
+{
+	return GetModValue(*ModKey.ToString(), 1.0f);
+}
+
+void UBVWeaponComponent::ApplyAttachmentPresentation()
+{
+	if (!::IsValid(CurrentWeaponActor.Get()))
+	{
+		return;
+	}
+	bool bHasOptic = false;
+	bool bHasScope = false;
+	bool bHasForegrip = false;
+	bool bHasSuppressor = false;
+	if (const FBVWeaponInstanceState* Instance = GetCurrentInstance())
+	{
+		for (const FName& Id : Instance->AttachedAttachmentIds)
+		{
+			if (Id == TEXT("red_dot")) bHasOptic = true;
+			else if (Id == TEXT("acog")) { bHasOptic = true; bHasScope = true; }
+			else if (Id == TEXT("foregrip")) bHasForegrip = true;
+			else if (Id == TEXT("suppressor")) bHasSuppressor = true;
+		}
+	}
+	CurrentWeaponActor->SetAttachmentPresentation(bHasOptic, bHasScope, bHasForegrip, bHasSuppressor);
+}
+
+bool UBVWeaponComponent::ExecuteThrowableThrow(const FVector& Origin, const FVector& Direction, float CookSeconds)
+{
+	UBVWeaponDefinition* Definition = CurrentDefinition.Get();
+	AActor* Owner = GetOwner();
+	UWorld* World = GetWorld();
+	if (!Definition || !Owner || !World || !bHasJsonData)
+	{
+		return false;
+	}
+	UBVInventoryComponent* Inventory = GetInventory();
+	if (!Inventory || !Inventory->RemoveItem(Definition->WeaponId, 1))
+	{
+		if (USoundBase* DrySound = ResolveSound(Definition->DryFireSound, TEXT("/Game/BlackVeil/Audio/S_BV_DryFire.S_BV_DryFire")))
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, DrySound, Origin, FRotator::ZeroRotator, GetBVEffectsVolume(this));
+		}
+		return false;
+	}
+
+	const float SpeedMps = bAimingInput
+		? CurrentWeaponData.ThrowableThrowSpeedMax
+		: (CurrentWeaponData.ThrowableThrowSpeedMin + CurrentWeaponData.ThrowableThrowSpeedMax) * 0.5f;
+	const FVector SpawnLocation = Origin + Direction * 40.0f;
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.Owner = Owner;
+	SpawnParams.Instigator = Cast<APawn>(Owner);
+	ABVThrowableActor* Throwable = World->SpawnActor<ABVThrowableActor>(ABVThrowableActor::StaticClass(),
+		SpawnLocation, FRotator::ZeroRotator, SpawnParams);
+	if (!Throwable)
+	{
+		Inventory->AddItem(Definition->WeaponId, 1); // never eat the round on a failed spawn
+		return false;
+	}
+	// Cooking (frag only): holding the trigger burns fuse time before release.
+	const float FuseOverride = CurrentWeaponData.bThrowableCookable
+		? FMath::Max(0.05f, CurrentWeaponData.ThrowableFuseTime - CookSeconds) : 0.0f;
+	Throwable->InitThrowable(CurrentWeaponData, Owner, FuseOverride);
+	Throwable->BodyMesh->SetPhysicsLinearVelocity(Direction.GetSafeNormal() * SpeedMps * 100.0f);
+
+	if (USoundBase* ThrowSound = ResolveSound(Definition->FireSound, nullptr))
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, ThrowSound, SpawnLocation, FRotator::ZeroRotator, GetBVEffectsVolume(this));
+	}
+	OnWeaponFiredNative.Broadcast(Definition->WeaponId, SpawnLocation);
+	BroadcastAmmo();
+	return true;
+}
+
+bool UBVWeaponComponent::ExecuteMeleeSwing(const FVector& Origin, const FVector& Direction)
+{
+	UWorld* World = GetWorld();
+	AActor* Owner = GetOwner();
+	if (!World || !Owner || !bHasJsonData || !CurrentDefinition.IsValid())
+	{
+		return false;
+	}
+	const FVector Dir = Direction.GetSafeNormal();
+	const bool bHeavy = bAimingInput; // aiming = heavy attack (documented U2 mapping)
+	const float RangeCm = FMath::Max(50.f, CurrentWeaponData.MeleeRangeM * 100.f);
+	const FVector Center = Origin + Dir * (RangeCm * 0.6f);
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BVMeleeSwing), false);
+	Params.AddIgnoredActor(Owner);
+	if (::IsValid(CurrentWeaponActor.Get()))
+	{
+		Params.AddIgnoredActor(CurrentWeaponActor.Get());
+	}
+	TArray<FHitResult> Overlaps;
+	World->OverlapMultiByChannel(Overlaps, Center, FQuat::Identity, ECC_Pawn,
+		FCollisionShape::MakeSphere(RangeCm * 0.7f), Params);
+
+	const float MinDot = FMath::Cos(FMath::DegreesToRadians(CurrentWeaponData.MeleeArcDeg * 0.5f));
+	const float BackstabDot = FMath::Cos(FMath::DegreesToRadians(CurrentWeaponData.MeleeBackstabAngleDeg));
+	static int32 MeleeEventCounter = 0;
+	bool bHitAny = false;
+	TSet<TObjectPtr<AActor>> Processed;
+
+	for (const FHitResult& Overlap : Overlaps)
+	{
+		AActor* Victim = Overlap.GetActor();
+		if (!Victim || Processed.Contains(Victim))
+		{
+			continue;
+		}
+		Processed.Add(Victim);
+		if (!Victim->GetClass()->ImplementsInterface(UBVDamageableInterface::StaticClass()))
+		{
+			continue;
+		}
+		const FVector VictimCenter = Overlap.GetComponent()
+			? Overlap.GetComponent()->Bounds.GetBoxCenter()
+			: Victim->GetActorLocation() + FVector(0.0f, 0.0f, 60.0f);
+		const FVector ToVictim = VictimCenter - Origin;
+		const float DistanceCm = ToVictim.Size();
+		if (DistanceCm < KINDA_SMALL_NUMBER || DistanceCm > RangeCm + 60.f)
+		{
+			continue;
+		}
+		const FVector ToVictimDir = ToVictim / DistanceCm;
+		if (ToVictimDir.DotProduct(Dir) < MinDot)
+		{
+			continue; // outside the swing arc
+		}
+		// No hitting through walls.
+		FCollisionQueryParams LosParams(SCENE_QUERY_STAT(BVMeleeLOS), false);
+		LosParams.AddIgnoredActor(Owner);
+		if (::IsValid(CurrentWeaponActor.Get()))
+		{
+			LosParams.AddIgnoredActor(CurrentWeaponActor.Get());
+		}
+		FHitResult LosHit;
+		if (World->LineTraceSingleByChannel(LosHit, Origin, VictimCenter, ECC_Visibility, LosParams)
+			&& LosHit.GetActor() != Victim)
+		{
+			continue;
+		}
+
+		const bool bBackstab = Victim->GetActorForwardVector().DotProduct(ToVictimDir) > BackstabDot;
+		const float Damage = (bBackstab || bHeavy) ? CurrentWeaponData.MeleeHeavyDamage : CurrentWeaponData.MeleeDamage;
+		const FString Zone = FBVBallistics::ResolveZoneFromBone(Overlap.BoneName);
+
+		FBVHitInfo HitInfo;
+		HitInfo.SourceActor = Owner;
+		HitInfo.HitComponent = Overlap.GetComponent();
+		HitInfo.BoneName = Overlap.BoneName;
+		HitInfo.Region = EBVBodyRegion::Unknown; // resolved by the victim profile
+		HitInfo.HitLocation = VictimCenter;
+		HitInfo.ImpactPoint = VictimCenter;
+		HitInfo.HitDistance = DistanceCm;
+		HitInfo.HitZone = FName(*Zone);
+		HitInfo.HitDirection = Dir;
+		HitInfo.SurfaceNormal = Dir * -1.0f;
+		HitInfo.Category = EBVHitCategory::Blunt;
+		HitInfo.Intensity = FBVBallistics::IntensityFromDamage(Damage);
+		HitInfo.bUseExplicitDamage = true;
+		HitInfo.WeaponId = CurrentDefinition->WeaponId;
+		HitInfo.EventId = ++MeleeEventCounter;
+		if (const UBVLocalizedDamageComponent* VictimDamage = Victim->FindComponentByClass<UBVLocalizedDamageComponent>())
+		{
+			HitInfo.ReactionProfile = VictimDamage->RealismProfile;
+		}
+		IBVDamageableInterface::Execute_ApplyBVHit(Victim, HitInfo);
+		OnHitConfirmedNative.Broadcast(VictimCenter);
+		bHitAny = true;
+	}
+
+	if (bHitAny)
+	{
+		if (ACharacter* OwnerChar = Cast<ACharacter>(Owner))
+		{
+			FVector Lunge = Dir;
+			Lunge.Z = 0.0f;
+			OwnerChar->LaunchCharacter(Lunge.GetSafeNormal() * CurrentWeaponData.MeleeLungeSpeed * 35.0f, true, false);
+		}
+	}
+	if (USoundBase* SwingSound = ResolveSound(CurrentDefinition->FireSound, nullptr))
+	{
+		const FVector SoundLocation = ::IsValid(CurrentWeaponActor.Get()) ? CurrentWeaponActor->GetMuzzleWorldLocation() : Origin;
+		UGameplayStatics::PlaySoundAtLocation(this, SwingSound, SoundLocation, FRotator::ZeroRotator, GetBVEffectsVolume(this));
+	}
+	OnWeaponFiredNative.Broadcast(CurrentDefinition->WeaponId, Origin);
+	return true;
+}
+
+void UBVWeaponComponent::ApplyCameraRecoilPattern(int32 ShotIndex)
+{
+	if (!bHasJsonData)
+	{
+		return;
+	}
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	AController* Controller = OwnerPawn ? OwnerPawn->GetController() : nullptr;
+	if (!Controller || !Cast<APlayerController>(Controller))
+	{
+		return; // camera recoil is a local-player feel feature only
+	}
+	bool bCrouch = false;
+	bool bProne = false;
+	if (const UBVMovementComponent* Movement = Cast<UBVMovementComponent>(GetOwner()->FindComponentByClass<UCharacterMovementComponent>()))
+	{
+		const EBVGait Gait = Movement->GetCurrentGait();
+		bCrouch = (Gait == EBVGait::Crouch);
+		bProne = (Gait == EBVGait::Prone);
+	}
+	const float AdsAmount = bAttachedToCamera ? AimBlendAmount : (bAimingInput ? 1.0f : 0.0f);
+	const FBVBallistics::FRecoilStep Step = FBVBallistics::RecoilStepAt(
+		CurrentWeaponData, ShotIndex, FMath::FRand(), AdsAmount, bCrouch, bProne);
+	const float Mult = CurrentWeaponData.RecoilCameraRatio * GetModValue(TEXT("recoilMult"));
+	const float PitchDeg = Step.PitchDeg * Mult;
+	const float YawDeg = Step.YawDeg * Mult;
+	if (FMath::IsNearlyZero(PitchDeg) && FMath::IsNearlyZero(YawDeg))
+	{
+		return;
+	}
+	FRotator ControlRotation = Controller->GetControlRotation();
+	ControlRotation.Pitch = FMath::Clamp(ControlRotation.Pitch + PitchDeg, -89.9f, 89.9f);
+	ControlRotation.Yaw += YawDeg;
+	Controller->SetControlRotation(ControlRotation);
+	RecoilAccumPitchDeg += PitchDeg;
+	RecoilAccumYawDeg += YawDeg;
+}
+
+void UBVWeaponComponent::UpdateCameraRecoilRecovery(float DeltaTime)
+{
+	if (!bHasJsonData
+		|| (FMath::IsNearlyZero(RecoilAccumPitchDeg) && FMath::IsNearlyZero(RecoilAccumYawDeg)))
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	if (World->GetTimeSeconds() - LastShotWorldTime < CurrentWeaponData.RecoilRecoverDelay)
+	{
+		return;
+	}
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	AController* Controller = OwnerPawn ? OwnerPawn->GetController() : nullptr;
+	if (!Controller || !Cast<APlayerController>(Controller))
+	{
+		RecoilAccumPitchDeg = 0.0f;
+		RecoilAccumYawDeg = 0.0f;
+		return;
+	}
+	const float Alpha = 1.0f - FMath::Exp(-FMath::Max(0.1f, CurrentWeaponData.RecoilRecoverySpeed) * DeltaTime);
+	const float PitchDelta = RecoilAccumPitchDeg * Alpha;
+	const float YawDelta = RecoilAccumYawDeg * Alpha;
+	FRotator ControlRotation = Controller->GetControlRotation();
+	ControlRotation.Pitch = FMath::Clamp(ControlRotation.Pitch - PitchDelta, -89.9f, 89.9f);
+	ControlRotation.Yaw -= YawDelta;
+	Controller->SetControlRotation(ControlRotation);
+	RecoilAccumPitchDeg -= PitchDelta;
+	RecoilAccumYawDeg -= YawDelta;
+	if (FMath::Abs(RecoilAccumPitchDeg) < 0.02f) RecoilAccumPitchDeg = 0.0f;
+	if (FMath::Abs(RecoilAccumYawDeg) < 0.02f) RecoilAccumYawDeg = 0.0f;
+	if (RecoilAccumPitchDeg == 0.0f && RecoilAccumYawDeg == 0.0f && !bTriggerHeld)
+	{
+		ConsecutiveShots = 0;
+	}
+}
+
+void UBVWeaponComponent::ContinuePerShellReload()
+{
+	UBVWeaponDefinition* Definition = CurrentDefinition.Get();
+	FBVWeaponInstanceState* Instance = GetCurrentInstance();
+	UWorld* World = GetWorld();
+	if (!Definition || !Instance || !World || WeaponState != EBVWeaponState::Reloading || !bPerShellReload)
+	{
+		return;
+	}
+	const int32 EffectiveSize = GetEffectiveMagazineSize();
+	const int32 Reserve = GetReserveAmmo();
+	if (Instance->MagazineAmmo >= EffectiveSize || Reserve <= 0)
+	{
+		bPerShellReload = false;
+		SetWeaponState(bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle);
+		BroadcastAmmo();
+		return;
+	}
+	Instance->MagazineAmmo += 1;
+	if (UBVInventoryComponent* Inventory = GetInventory())
+	{
+		Inventory->SetItemCount(Definition->WeaponId, Reserve - 1);
+	}
+	BroadcastAmmo();
+	if (Instance->MagazineAmmo >= EffectiveSize || GetReserveAmmo() <= 0)
+	{
+		bPerShellReload = false;
+		SetWeaponState(bAimingInput ? EBVWeaponState::Aiming : EBVWeaponState::Idle);
+		BroadcastAmmo();
+		return;
+	}
+	const float PerShell = FMath::Max(0.05f, CurrentWeaponData.ReloadPerShell * GetModValue(TEXT("reloadTimeMult")));
+	World->GetTimerManager().SetTimer(ReloadTimerHandle, this, &UBVWeaponComponent::ContinuePerShellReload, PerShell, false);
 }
 
 void UBVWeaponComponent::SpawnImpactFlash(const FHitResult& Hit, EBVSurfaceType Surface)

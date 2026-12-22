@@ -45,6 +45,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BV|Player")
 	bool TryVaultObstacle();
 
+	// U2: first-person body visibility. The mesh stays hidden during normal
+	// play (no near-plane clipping of the placeholder body) and appears when
+	// looking down at it. SetBodyVisible lets Blueprints override directly.
+	UFUNCTION(BlueprintCallable, Category = "BV|Player|Body")
+	void SetBodyVisible(bool bVisible);
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Player|Body")
+	bool IsBodyVisible() const { return bBodyVisibleApplied; }
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Player|Components")
 	TObjectPtr<UBVCameraComponent> PlayerCameraComponent;
 
@@ -131,6 +140,12 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Player|Feel")
 	float LeanSpaceTraceDistance = 55.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Player|Feel")
+	float BodyShowPitchDegrees = -35.0f; // control pitch below this shows the body mesh
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Player|Feel")
+	bool bShowBodyWhenLookingDown = true;
+
 private:
 	FVector2D LastMoveInput = FVector2D::ZeroVector;
 	float LeanInputValue = 0.0f;
@@ -138,6 +153,7 @@ private:
 	bool bFreeLookHeld = false;
 	bool bSprintToggleLatched = false;
 	bool bCrouchToggleLatched = false;
+	bool bBodyVisibleApplied = false;
 
 	void HandleMove(const FInputActionValue& Value);
 	void HandleLook(const FInputActionValue& Value);

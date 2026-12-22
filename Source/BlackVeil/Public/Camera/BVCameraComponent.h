@@ -43,6 +43,18 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Camera")
 	void SetEffectsEnabled(bool bHeadBob, bool bShake);
+
+	// U2: per-weapon ADS overrides authored in weapon JSON (ads.fovMultiplier
+	// and ads.time). Called by the weapon component on equip/aim changes.
+	// AimFovOverride <= 0 clears the override.
+	UFUNCTION(BlueprintCallable, Category = "BV|Camera|Aim")
+	void SetAimOverrides(float InAimFieldOfView, float InTransitionSpeed);
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Camera|Aim")
+	void ClearAimOverrides();
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Camera|Aim")
+	float GetEffectiveAimFieldOfView() const { return (AimFovOverride > 0.0f) ? AimFovOverride : AimFieldOfView; }
  
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Camera")
 	float BaseFieldOfView = 90.0f;
@@ -76,6 +88,12 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Camera")
 	float CurrentLeanDegrees = 0.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Camera|Aim")
+	float AimFovOverride = -1.0f; // <= 0: use AimFieldOfView
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "BV|Camera|Aim")
+	float AimTransitionOverride = -1.0f; // <= 0: use FovTransitionSpeed
 
 private:
 	FVector BaseRelativeLocation = FVector::ZeroVector;

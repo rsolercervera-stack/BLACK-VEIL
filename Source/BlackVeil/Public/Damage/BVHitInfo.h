@@ -55,6 +55,26 @@ struct BLACKVEIL_API FBVHitInfo
 
 	UPROPERTY(BlueprintReadWrite, Category = "BV|Damage")
 	EBVSurfaceType SurfaceType = EBVSurfaceType::Unknown;
+
+	// U2: world-space impact point and distance from the trace origin. The
+	// damageable components (localized damage, U3 hitboxes) read the exact
+	// region from BoneName when known; these fields carry the ballistic
+	// context (falloff distance, zone classification) for reactions/TTK.
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Damage")
+	FVector ImpactPoint = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Damage")
+	float HitDistance = 0.f;
+
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Damage")
+	FName HitZone = NAME_None;
+
+	// True when this hit carries explicit ballistic damage (weapon damage
+	// profiles / grenade falloff) instead of a raw normalised intensity
+	// request. Set by the weapon traces so downstream systems never re-apply
+	// a second falloff curve to the same hit.
+	UPROPERTY(BlueprintReadWrite, Category = "BV|Damage")
+	bool bUseExplicitDamage = false;
 };
 
 /**

@@ -51,6 +51,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|FX")
 	void PlayMuzzleFlash();
 
+	// U2: toggles procedural attachment parts (optic/scope/foregrip/suppressor).
+	// Called by the weapon component after equip/attach/detach. No-op when a
+	// real mesh asset replaces the procedural presentation.
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon|Attachments")
+	void SetAttachmentPresentation(bool bHasOptic, bool bHasScope, bool bHasForegrip, bool bHasSuppressor);
+
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
 	bool IsUsingProceduralPresentation() const { return bUsingProcedural; }
 
@@ -111,6 +117,16 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> RedDotParts;
 	TArray<TObjectPtr<UStaticMeshComponent>> SightDotParts;
 	TArray<TObjectPtr<UStaticMeshComponent>> ReciprocatingParts;
+
+	// U2: attachment part buckets (classified by part name in MakePart).
+	TArray<TObjectPtr<UStaticMeshComponent>> OpticParts;
+	TArray<TObjectPtr<UStaticMeshComponent>> ScopeParts;
+	TArray<TObjectPtr<UStaticMeshComponent>> ForegripParts;
+	TArray<TObjectPtr<UStaticMeshComponent>> SuppressorParts;
+	bool bPresentationOptic = false;
+	bool bPresentationScope = false;
+	bool bPresentationForegrip = false;
+	bool bPresentationSuppressor = false;
 	TArray<FVector> ReciprocatingBaseLocations;
 	float SlideOffsetCm = 0.0f;
 	float SlideVelocityCm = 0.0f;
@@ -121,6 +137,9 @@ private:
 	void BuildProceduralPresentation(EBVWeaponCategory Category, FName WeaponId);
 	void BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bIsPrecision);
 	void BuildPistolSilhouette();
+	void BuildMeleeSilhouette(); // U2: knife
+	void BuildThrowableSilhouette(); // U2: grenade in hand
+	void ApplyAttachmentPartVisibility();
 	void RegisterReciprocatingPart(UStaticMeshComponent* Part);
 	void ConfigurePresentationVisibility();
 	void ApplyPresentationMaterials();
