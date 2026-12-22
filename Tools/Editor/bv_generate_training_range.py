@@ -1,8 +1,8 @@
 """BLACK VEIL - UE 5.4 training range generation (Phase 017).
 
 Builds /Game/BlackVeil/Maps/Development/L_TrainingRange: an industrial
-indoor training hall (60 m lane) with firing bench, 4 swinging training
-targets at 10/20/30/40 m, paper targets on the back wall, cover barriers,
+indoor training hall (60 m lane) with firing bench, 5 swinging steel
+targets at 10/20/30/40/50 m, paper targets on the back wall, cover barriers,
 stairs + ramp, functional door, physics props corner, test characters and
 distanced lane stripes. Materials are assigned from the MI_BV_* library
 when present (created by bv_generate_materials.py). L_PhysicsLab is left
@@ -301,6 +301,15 @@ def build_shell(cube, cylinder, materials):
         material=material_for("BV_Range_Wall", materials))
     box("BV_Range_Ceiling", (0, 0, 810), (64.0, 26.0, 0.2), cube,
         material=material_for("BV_Range_Ceiling", materials))
+    # HOTFIX 023C: asphalt apron at the firing bench + gravel margins
+    # along both side walls (surface variety inside the hall).
+    asphalt = materials.get("MI_BV_Asphalt")
+    gravel = materials.get("MI_BV_Gravel")
+    if asphalt:
+        box("BV_Range_AsphaltApron", (-2400, 0, 1), (16.0, 20.0, 0.04), cube, material=asphalt)
+    if gravel:
+        box("BV_Range_GravelMarginL", (0, -1180, 1), (64.0, 2.2, 0.04), cube, material=gravel)
+        box("BV_Range_GravelMarginR", (0, 1180, 1), (64.0, 2.2, 0.04), cube, material=gravel)
     log("SHELL_CREATED=7")
 
 
@@ -342,7 +351,7 @@ def build_lights(sphere_mat, cube):
         lc = light.get_component_by_class(unreal.PointLightComponent)
         require(lc is not None, "Missing point light component")
         lc.set_mobility(unreal.ComponentMobility.MOVABLE)
-        write(lc, "intensity", 9000.0)
+        write(lc, "intensity", 7000.0)  # HOTFIX 023C: night exposure rebalance
         write(lc, "attenuation_radius", 2600.0)
         safe_write(lc, "cast_shadows", False, "range point light")
     spot = spawn(unreal.SpotLight, "BV_Range_LaneSpot", (-2100, 0, 690), rotation(pitch=-90.0))
@@ -357,7 +366,36 @@ def build_lights(sphere_mat, cube):
     skc = sky.get_component_by_class(unreal.SkyLightComponent)
     if skc is not None:
         skc.set_mobility(unreal.ComponentMobility.MOVABLE)
-        safe_write(skc, "intensity", 0.55, "sky fill")
+        safe_write(skc, "intensity", 0.18, "sky fill")  # HOTFIX 023C: night fill
+    # HOTFIX 023C: light volumetric fog down the lane + cinematic grade
+    # (manual darker exposure, vignette, a touch of film grain).
+    fog = spawn(unreal.ExponentialHeightFog, "BV_Range_NightFog", (0, 0, 0))
+    fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
+    if fc is not None:
+        safe_write(fc, "fog_density", 0.010, "night fog")
+        safe_write(fc, "fog_height_falloff", 0.15, "night fog")
+        safe_write(fc, "fog_inscattering_color",
+                   unreal.LinearColor(0.015, 0.02, 0.035, 1.0), "night fog")
+    grade = spawn(unreal.PostProcessVolume, "BV_Range_NightGrade", (0, 0, 300))
+    safe_write(grade, "unbound", True, "night grade")
+    try:
+        settings = grade.get_editor_property("settings")
+
+        def grade_prop(prop, value):
+            try:
+                settings.set_editor_property(prop, value)
+            except Exception as exc:
+                log("WARN night grade .{}: {}".format(prop, exc))
+
+        grade_prop("override_auto_exposure_bias", True)
+        grade_prop("auto_exposure_bias", -0.35)
+        grade_prop("override_vignette_intensity", True)
+        grade_prop("vignette_intensity", 0.4)
+        grade_prop("override_film_grain_intensity", True)
+        grade_prop("film_grain_intensity", 0.12)
+        grade.set_editor_property("settings", settings)
+    except Exception as exc:
+        log("WARN night grade settings: {}".format(exc))
     log("LIGHTS_CREATED=6+1")
 
 
@@ -371,7 +409,7 @@ def build_lane(cube, materials):
     box("BV_Range_Bench_LegL", (-2100, -260, 45), (0.7, 0.08, 0.9), cube, material=steel)
     box("BV_Range_Bench_LegR", (-2100, 260, 45), (0.7, 0.08, 0.9), cube, material=steel)
     # Distance stripes across the lane (10/20/30/40 m from PlayerStart).
-    for dist_m, x in ((10, -1400), (20, -400), (30, 600), (40, 1600)):
+    for dist_m, x in ((10, -1400), (20, -400), (30, 600), (40, 1600), (50, 2600)):  # HOTFIX 023C: +50 m
         box("BV_Range_Stripe_{}m".format(dist_m), (x, 0, 2), (0.08, 9.0, 0.03), cube,
             material=yellow, mobility="movable")
     # Cover barriers.
@@ -425,13 +463,13 @@ def build_door(door_class, cube, materials):
 
 def build_targets(target_class):
     log("STEP=TARGETS")
-    spots = [(10, -1400, -350), (20, -400, 0), (30, 600, 250), (40, 1600, -150)]
+    spots = [(10, -1400, -350), (20, -400, 0), (30, 600, 250), (40, 1600, -150), (50, 2600, 150)]  # HOTFIX 023C
     for dist_m, x, y in spots:
         spawn(target_class, "BV_Target_{}m".format(dist_m), (x, y, 0), rotation(yaw=180.0))
-    log("TARGETS_CREATED=4")
+    log("TARGETS_CREATED=5")
 
 
-def build_props(prop_class):
+def build_props(prop_class, materials=None):  # HOTFIX 023C: materials for barrels
     log("STEP=PHYSICS_PROPS")
     spots = [(-1850, 820), (-1700, 820), (-1850, 970), (-1700, 970), (-1775, 895), (900, -950)]
     for i, (x, y) in enumerate(spots):
@@ -443,6 +481,19 @@ def build_props(prop_class):
         actor.set_actor_scale3d(vector(0.6, 0.6, 0.6))
         component.set_collision_profile_name("PhysicsActor")
         component.set_simulate_physics(True)
+    # HOTFIX 023C: metal barrels - knockable physics cover down the lane.
+    barrel_mat = (materials or {}).get("MI_BV_DarkSteel")
+    for i, (x, y) in enumerate(((2350, -900), (2470, -770), (-2500, 950))):
+        actor = spawn(prop_class, "BV_Barrel_{:02d}".format(i + 1), (x, y, 85))
+        component = actor.get_component_by_class(unreal.StaticMeshComponent)
+        require(component is not None, "Missing barrel component")
+        component.set_mobility(unreal.ComponentMobility.MOVABLE)
+        component.set_simulate_physics(False)
+        actor.set_actor_scale3d(vector(1.15, 1.15, 1.7))
+        component.set_collision_profile_name("PhysicsActor")
+        component.set_simulate_physics(True)
+        if barrel_mat:
+            component.set_material(0, barrel_mat)
     log("PHYSICS_PROPS_CREATED=6")
 
 
@@ -496,7 +547,8 @@ def find_actor(world, label):
 
 REQUIRED_LABELS = (
     "BV_PlayerStart", "BV_Target_10m", "BV_Target_20m", "BV_Target_30m",
-    "BV_Target_40m", "BV_TestCharacterSpawner", "BV_Dummy_01", "BV_Dummy_02",
+    "BV_Target_40m", "BV_Target_50m", "BV_TestCharacterSpawner", "BV_Dummy_01", "BV_Dummy_02",
+    "BV_Range_NightFog",
     "BV_Range_Door", "BV_Range_Floor", "BV_Range_Barrier_00", "BV_Prop_R01",
     "BV_Range_Point_00",
 )
@@ -658,7 +710,7 @@ def build_contents(classes, cube, cylinder, sphere):
     checkpoint("BUILD_TARGETS")
     build_targets(classes["target"])
     checkpoint("BUILD_PROPS")
-    build_props(classes["prop"])
+    build_props(classes["prop"], materials)
     checkpoint("BUILD_CHARACTERS")
     build_characters(classes["test"], classes["spawner"], cube, sphere, materials)
     checkpoint("BUILD_CONTENTS_OK")

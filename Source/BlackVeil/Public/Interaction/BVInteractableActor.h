@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/BVInteractableInterface.h"
+#include "Damage/BVHitInfo.h" // HOTFIX 023C: IBVDamageableInterface (door)
 #include "BVInteractableActor.generated.h"
 
 class UStaticMeshComponent;
@@ -55,7 +56,7 @@ public:
  * its width. Rotation is interpolated in Tick (no physics push on the player).
  */
 UCLASS(Blueprintable, BlueprintType)
-class BLACKVEIL_API ABVDoorActor : public ABVInteractableActor
+class BLACKVEIL_API ABVDoorActor : public ABVInteractableActor, public IBVDamageableInterface
 {
 	GENERATED_BODY()
 
@@ -66,6 +67,9 @@ public:
 	virtual void BVInteract_Implementation(AActor* Interactor) override;
 	virtual bool BVCanInteract_Implementation(AActor* Interactor) override;
 	virtual FText BVGetInteractionPrompt_Implementation() override;
+
+	// HOTFIX 023C: a shot door swings open (shootable knob/latch).
+	virtual EBVRegionState ApplyBVHit_Implementation(FBVHitInfo HitInfo) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Interaction|Door")
 	void SetOpenState(bool bOpen, bool bInstant = false);

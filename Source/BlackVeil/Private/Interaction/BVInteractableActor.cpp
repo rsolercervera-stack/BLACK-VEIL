@@ -85,6 +85,16 @@ void ABVDoorActor::SetOpenState(bool bOpen, bool bInstant)
 	}
 }
 
+EBVRegionState ABVDoorActor::ApplyBVHit_Implementation(FBVHitInfo HitInfo)
+{
+	(void)HitInfo;
+	if (!bIsOpen)
+	{
+		SetOpenState(true);
+	}
+	return EBVRegionState::Affected;
+}
+
 void ABVDoorActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);

@@ -450,6 +450,9 @@ def instance_specs(textures):
         r = ph(set_name, "R")
         return d, n, r
 
+    # HOTFIX 023C: UV tiling is set per surface size so the 2K maps repeat
+    # every ~1-4 m (small props 1-5; the 64 m shell 8-24). A blanket 2-4
+    # would stretch one texture across 16-30 m of concrete and blur badly.
     def scalars(diff, norm, rough_tex, roughness, metallic, uv, normal_strength=None):
         return {
             "Roughness": roughness, "Metallic": metallic, "UVScale": uv,
