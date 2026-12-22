@@ -1,0 +1,14 @@
+{
+  "id": "suppressor",
+  "displayName": "Supresor",
+  "slot": "muzzle",
+  "mods": {
+    "rangeMult": 0.9,
+    "recoilMult": 0.9,
+    "spreadAdsMult": 0.95,
+    "flashMult": 0.15,
+    "volumeMult": 0.45,
+    "hearRadiusMult": 0.5
+  },
+  "model": "suppressor"
+}

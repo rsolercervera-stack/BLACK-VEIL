@@ -1,0 +1,166 @@
+{
+  "id": "smoke",
+  "displayName": "Granada de humo",
+  "class": "throwable",
+  "slot": "tactical",
+  "ammoType": "none",
+  "fire": {
+    "modes": [
+      "throw"
+    ],
+    "defaultMode": "throw",
+    "rpm": 0,
+    "burstCount": 0
+  },
+  "magazine": {
+    "size": 0,
+    "reserve": 1,
+    "chamberRound": false
+  },
+  "reload": {
+    "tactical": 0,
+    "empty": 0,
+    "perShell": 0,
+    "cancelable": true,
+    "chamberTime": 0
+  },
+  "damage": {
+    "profile": [
+      {
+        "dist": 0,
+        "dmg": 0
+      }
+    ],
+    "zoneMultipliers": {
+      "head": 2.5,
+      "neck": 2.0,
+      "chest": 1.0,
+      "abdomen": 0.9,
+      "arm": 0.7,
+      "leg": 0.7,
+      "hand": 0.5,
+      "foot": 0.5
+    },
+    "penetration": {
+      "power": 0,
+      "maxMaterialThickness": {
+        "wood": 0,
+        "metal_thin": 0.03,
+        "concrete": 0.0
+      },
+      "damageLossPerPen": 0.4
+    }
+  },
+  "ballistics": {
+    "type": "throwable",
+    "muzzleVelocity": 0,
+    "gravity": 9.81,
+    "tracerEvery": 0,
+    "pellets": 0,
+    "range": 60
+  },
+  "recoil": {
+    "pattern": [
+      [
+        0,
+        0
+      ]
+    ],
+    "randomness": 0.15,
+    "cameraRatio": 0.6,
+    "recoverySpeed": 6.0,
+    "recoverDelay": 0.08,
+    "adsMultiplier": 0.75,
+    "crouchMultiplier": 0.8,
+    "proneMultiplier": 0.6,
+    "firstShotMultiplier": 0.6
+  },
+  "spread": {
+    "hipBase": 0,
+    "adsBase": 0,
+    "movingPenalty": 2.5,
+    "sprintFirePenalty": 5.0,
+    "jumpPenalty": 6.0,
+    "perShotBloom": 0.25,
+    "maxBloom": 3.0,
+    "bloomRecovery": 4.0,
+    "crouchMultiplier": 0.7,
+    "proneMultiplier": 0.55
+  },
+  "ads": {
+    "time": 0.2,
+    "fovMultiplier": 1.0,
+    "sensitivityMultiplier": 0.8,
+    "moveSpeedMultiplier": 0.75,
+    "vignette": 0.1
+  },
+  "handling": {
+    "moveSpeedMultiplier": 1.0,
+    "sprintToFireTime": 0.0,
+    "equipTime": 0.3,
+    "unequipTime": 0.2
+  },
+  "sway": {
+    "idle": 0.4,
+    "moving": 1.0,
+    "ads": 0.2,
+    "inertia": 0.8
+  },
+  "audio": {
+    "pitch": 1.0,
+    "shotSuppressedPitch": 0.7,
+    "kind": "throwable",
+    "volume": 1.0
+  },
+  "effects": {
+    "muzzleFlash": "none",
+    "tracerColor": 0,
+    "ejectPortOffset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "throwable": {
+    "itemType": "smoke",
+    "fuseTime": 1.75,
+    "throwSpeedMin": 9,
+    "throwSpeedMax": 20,
+    "radius": 5,
+    "damageProfile": [
+      {
+        "dist": 8,
+        "dmg": 0
+      }
+    ],
+    "cookable": false,
+    "inventory": 1,
+    "smokeDuration": 15,
+    "smokeDelayAfterGround": 1.75
+  },
+  "model": {
+    "firstPerson": "assets/models/weapons/smoke.glb",
+    "proceduralFallback": "smoke",
+    "sockets": {
+      "optic": [
+        0,
+        0,
+        0
+      ],
+      "muzzle": [
+        0,
+        0,
+        0
+      ],
+      "underbarrel": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "attachmentsAllowed": [],
+  "animations": {
+    "inspectDuration": 0
+  }
+}

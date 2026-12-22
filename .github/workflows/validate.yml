@@ -1,0 +1,89 @@
+name: BLACK VEIL static validation
+
+# IMPORTANT: this workflow does NOT compile Unreal Engine.
+# Jobs only validate project structure/text artifacts (Linux) and
+# PowerShell 5.1 syntax + process-runner tests (Windows, no UE).
+# The real UE build happens on the owner's Windows PC
+# (Tools/Build/BuildEditor.ps1). See Documentation/ENVIRONMENT_REPORT.md.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate project structure
+        run: python3 Tools/Validation/validate_project.py
+
+      - name: Check for unresolved merge conflicts
+        run: |
+          if grep -R -E "^(<<<<<<<|=======|>>>>>>>)" --exclude-dir=.git .; then
+            echo "Unresolved merge conflict markers found"
+            exit 1
+          fi
+          echo "No merge conflict markers"
+
+  # HOTFIX 013B: real Windows PowerShell 5.1 parser check. `shell: powershell`
+  # on windows-latest is Windows PowerShell 5.1 (NOT PowerShell 7 / pwsh).
+  # Catches syntax errors (e.g. "$What:" interpolation) before the owner
+  # downloads an update. No Unreal, no VS, no LFS, no secrets.
+  powershell-syntax:
+    name: PowerShell 5.1 syntax + process-runner tests
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Confirm Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          Write-Host "PSVersion=$($PSVersionTable.PSVersion)"
+          if ($PSVersionTable.PSVersion.Major -ne 5) {
+            throw "Expected Windows PowerShell 5.1 (shell: powershell), got $($PSVersionTable.PSVersion)"
+          }
+
+      - name: Validate PowerShell syntax with the real 5.1 parser
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Validation\ValidatePowerShell.ps1 -SummaryFile $env:GITHUB_STEP_SUMMARY
+
+      - name: Set up Python (process-runner tests only)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      # HOTFIX 014: full 20-test suite on CI (previously -Fast skipped
+      # test 13, which then failed locally on the owner's PC). No Unreal.
+      - name: Full process-runner self-test (20 tests, no Unreal)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\TestProcessRunner.ps1
+
+      - name: Append process-runner results to job summary
+        if: always()
+        shell: powershell
+        run: |
+          $report = Get-ChildItem -LiteralPath .\Tools\Logs -Filter "BVProcessRunner-*.txt" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if ($report) {
+            "## TestProcessRunner (full, HOTFIX 014)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding UTF8
+            "Report: $($report.Name)" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding UTF8
+            Get-Content -LiteralPath $report.FullName -Tail 60 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding UTF8
+          }
+
+      # Session 004: packaging-logic tests runnable without Unreal
+      # (protected paths, output layout/markers, free-space checks,
+      # BUILD_INFO generation, content-profile selection, rejection of
+      # incomplete packages and empty executables, previous-build guard).
+      - name: Beta packaging logic tests (no Unreal)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Tools\Automation\TestBlackVeilBeta.ps1 -SelfTest

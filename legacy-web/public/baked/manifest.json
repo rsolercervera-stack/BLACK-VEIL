@@ -1,0 +1,12 @@
+{
+  "seed": 20261220,
+  "size": 512,
+  "extent": 520,
+  "weathers": [
+    "dawn",
+    "dusk",
+    "overcast",
+    "night"
+  ],
+  "generatedBy": "npm run bake (tools/bake/bake.ts)"
+}

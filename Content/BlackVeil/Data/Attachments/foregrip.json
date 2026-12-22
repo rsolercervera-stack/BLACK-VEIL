@@ -1,0 +1,11 @@
+{
+  "id": "foregrip",
+  "displayName": "Empuñadura vertical",
+  "slot": "grip",
+  "mods": {
+    "recoilMult": 0.85,
+    "swayMult": 0.9,
+    "adsTimeMult": 1.05
+  },
+  "model": "foregrip"
+}

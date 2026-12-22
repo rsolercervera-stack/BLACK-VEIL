@@ -1,0 +1,14 @@
+{
+  "name": "blackveil-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Experimental Electron launcher for BLACK VEIL (V3 Phase A scaffold): forces GPU-friendly Chromium switches and loads the production build.",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build-game": "cd .. && npm run build && electron ."
+  },
+  "devDependencies": {
+    "electron": "^31.0.0"
+  }
+}

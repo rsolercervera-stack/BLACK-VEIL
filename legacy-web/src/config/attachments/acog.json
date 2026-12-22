@@ -1,0 +1,13 @@
+{
+  "id": "acog",
+  "displayName": "ACOG 4x",
+  "slot": "optic",
+  "mods": {
+    "adsTimeMult": 1.35,
+    "fovMultiplier": 0.25,
+    "moveSpeedMult": 0.92,
+    "spreadAdsMult": 0.6
+  },
+  "zoom": 4,
+  "model": "acog"
+}

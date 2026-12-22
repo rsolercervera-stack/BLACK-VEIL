@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BLACK VEIL — Bosque denso (mapa táctico)</title>
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0c100c; }
+      #app { position: fixed; inset: 0; }
+      #app canvas { display: block; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+      /* ---------- HUD ---------- */
+      #hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s; z-index: 5; }
+      #hud.on { opacity: 1; }
+      #compass { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: 360px; height: 36px; }
+      #topleft {
+        position: absolute; top: 14px; left: 16px; color: #e6eedd;
+        text-shadow: 0 1px 3px rgba(0,0,0,.8); font-family: ui-monospace, monospace;
+      }
+      #topleft .title { font-size: 13px; letter-spacing: .22em; color: #cfe3b8; }
+      #fps { font-size: 12px; color: #9fd08a; margin-top: 4px; }
+      #pos { font-size: 11px; color: rgba(230,238,221,.75); }
+      #zone { font-size: 12px; color: #ffd98a; margin-top: 3px; letter-spacing: .06em; }
+      #minimapWrap { position: absolute; top: 14px; right: 16px; text-align: center; }
+      #minimap { width: 190px; height: 190px; border: 1px solid rgba(230,238,220,.35); background: rgba(10,14,10,.6); }
+      #minimapWrap .n { color: #cfe3b8; font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: .3em; }
+      #crosshair { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; }
+      #crosshair .dot { position: absolute; inset: 0; background: rgba(240,246,230,.85); border-radius: 50%; }
+      #crosshair .t { position: absolute; background: rgba(240,246,230,.7); }
+      #crosshair .u { left: 1px; top: -13px; width: 2px; height: 7px; }
+      #crosshair .d { left: 1px; top: 8px; width: 2px; height: 7px; }
+      #crosshair .l { top: 1px; left: -13px; height: 2px; width: 7px; }
+      #crosshair .r { top: 1px; left: 8px; height: 2px; width: 7px; }
+      #msg {
+        position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);
+        color: #ffd98a; font-family: ui-monospace, monospace; font-size: 14px; letter-spacing: .08em;
+        text-shadow: 0 1px 4px rgba(0,0,0,.9); opacity: 0; transition: opacity .5s; white-space: nowrap;
+      }
+      #helpbar {
+        position: absolute; left: 16px; bottom: 14px; color: rgba(230,238,221,.82);
+        font-family: ui-monospace, monospace; font-size: 11px; line-height: 1.65;
+        background: rgba(10,15,10,.45); padding: 8px 12px; border: 1px solid rgba(230,238,220,.18);
+      }
+      #helpbar b { color: #cfe3b8; }
+      #perf {
+        position: fixed; left: 16px; top: 118px; z-index: 40; display: none;
+        background: rgba(10,15,10,.82); border: 1px solid rgba(159,208,138,.45);
+        color: #cfe3b8; font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.55;
+        padding: 8px 12px; white-space: pre-line; pointer-events: none;
+      }
+      #ammo {
+        position: fixed; right: 16px; bottom: 64px; z-index: 6; text-align: right;
+        color: #e6eedd; font-family: ui-monospace, monospace; font-size: 17px; letter-spacing: .08em;
+        text-shadow: 0 1px 3px rgba(0,0,0,.9); pointer-events: none; white-space: pre-line;
+      }
+      /* ---- Phase 5 weapon HUD ---- */
+      #crosshair { display: none; } /* replaced by dynamic #xhair */
+      #xhair { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; z-index: 6; pointer-events: none; --gap: 10px; }
+      #xhair .t { position: absolute; background: rgba(240,246,230,.85); box-shadow: 0 0 2px rgba(0,0,0,.8); }
+      #xhair .u { left: 1px; bottom: calc(4px + var(--gap)); width: 2px; height: 8px; }
+      #xhair .d { left: 1px; top: calc(4px + var(--gap)); width: 2px; height: 8px; }
+      #xhair .l { top: 1px; right: calc(4px + var(--gap)); height: 2px; width: 8px; }
+      #xhair .r { top: 1px; left: calc(4px + var(--gap)); height: 2px; width: 8px; }
+      #xhair .dot { position: absolute; inset: 1px; background: rgba(240,246,230,.9); border-radius: 50%; }
+      #hitmarker { position: fixed; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; z-index: 7; pointer-events: none; opacity: 0; transition: opacity .12s; }
+      #hitmarker::before, #hitmarker::after { content: ''; position: absolute; left: 12px; top: 2px; width: 2px; height: 22px; background: #ffb469; box-shadow: 0 0 3px rgba(0,0,0,.8); }
+      #hitmarker::before { transform: rotate(45deg); }
+      #hitmarker::after { transform: rotate(-45deg); }
+      #scopeOverlay { position: fixed; inset: 0; z-index: 8; pointer-events: none; display: none;
+        background: radial-gradient(circle at 50% 50%, transparent 0, transparent 34vmin, rgba(2,2,2,.985) 37vmin); }
+      #scopeOverlay svg { position: absolute; left: 50%; top: 50%; height: 74vmin; width: 74vmin; transform: translate(-50%,-50%); }
+      #smokeTint { position: fixed; inset: 0; z-index: 5; pointer-events: none; background: #c9ced1; opacity: 0; transition: opacity .25s; }
+      #loadout { position: fixed; right: 16px; top: 120px; z-index: 20; width: 300px; display: none;
+        background: rgba(14,18,14,.94); border: 1px solid #4a5a44; border-radius: 8px; padding: 12px 14px;
+        color: #e6eedd; font-family: ui-monospace, monospace; font-size: 13px; }
+      #loadout h3 { margin: 0 0 8px; font-size: 14px; letter-spacing: .06em; }
+      #loadout .loRow { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; gap: 8px; }
+      #loadout select { background: #1c241b; color: #e6eedd; border: 1px solid #4a5a44; border-radius: 4px; padding: 3px 6px; max-width: 170px; }
+      #loadout .loStats { margin: 10px 0; color: #b9cba4; font-size: 12px; line-height: 1.45; }
+      #loadout .loPresets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+      #loadout button { background: #2a3625; color: #e6eedd; border: 1px solid #55694c; border-radius: 5px; padding: 5px 9px; cursor: pointer; font-family: inherit; font-size: 12px; }
+      #loadout button:hover { background: #3a4a33; }
+      #debugPanel { position: fixed; left: 12px; top: 150px; z-index: 20; display: none; white-space: pre-wrap;
+        background: rgba(10,13,10,.92); border: 1px solid #55694c; border-radius: 8px; padding: 10px 12px;
+        color: #cfe3b8; font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.5; max-width: 460px; }
+
+      /* ---------- Overlay / menu ---------- */
+      #loading {
+        position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+        background: #0c100c; color: #cfe3b8; font-family: ui-monospace, monospace; font-size: 15px; letter-spacing: .15em;
+      }
+      #overlay {
+        position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center;
+        background: radial-gradient(ellipse at center, rgba(8,12,8,.55), rgba(5,8,5,.9));
+      }
+      #overlay.on { display: flex; }
+      .panel {
+        width: min(560px, 92vw); max-height: 92vh; overflow-y: auto; color: #e6eedd;
+        background: rgba(13,18,13,.92); border: 1px solid rgba(159,208,138,.35);
+        padding: 26px 30px; font-family: ui-monospace, monospace;
+        box-shadow: 0 20px 60px rgba(0,0,0,.6);
+      }
+      .panel h1 { font-size: 20px; letter-spacing: .28em; margin: 0 0 2px; color: #cfe3b8; }
+      .panel h2 { font-size: 12px; letter-spacing: .18em; color: #9fd08a; margin: 20px 0 8px; }
+      .panel p { font-size: 12.5px; line-height: 1.6; color: rgba(230,238,221,.85); margin: 6px 0; }
+      .panel .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 12px; }
+      .panel .keys b { color: #ffd98a; font-weight: 600; white-space: nowrap; }
+      .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 9px 0; font-size: 12.5px; }
+      .row label { color: rgba(230,238,221,.85); }
+      .row select, .row input[type="number"] {
+        background: #1a221a; color: #e6eedd; border: 1px solid rgba(159,208,138,.4);
+        padding: 5px 8px; font-family: inherit; font-size: 12.5px;
+      }
+      .row input[type="range"] { width: 190px; accent-color: #9fd08a; }
+      .row .val { color: #9fd08a; width: 44px; text-align: right; }
+      #playBtn {
+        margin-top: 22px; width: 100%; padding: 13px; cursor: pointer;
+        background: #2c4423; color: #eaf5dd; border: 1px solid #9fd08a;
+        font-family: inherit; font-size: 14px; letter-spacing: .25em;
+      }
+      #playBtn:hover { background: #3a5a2e; }
+      .note { font-size: 11px; color: rgba(230,238,221,.55); margin-top: 10px; line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="dmgVin" style="position:fixed;inset:0;pointer-events:none;z-index:40;opacity:0;background:radial-gradient(ellipse at center, transparent 42%, rgba(160,10,5,.55) 100%);transition:opacity .25s;"></div>
+    <div id="hpbar" style="position:absolute;left:14px;bottom:44px;width:190px;height:10px;background:rgba(10,14,8,.72);border:1px solid rgba(216,177,58,.5);display:none;"><div id="hpFill" style="height:100%;width:100%;background:#7fa845;"></div></div>
+
+    <div id="hud">
+      <canvas id="compass" width="360" height="36"></canvas>
+      <div id="topleft">
+        <div class="title">BLACK VEIL · BOSQUE</div>
+        <div id="fps">— FPS</div>
+        <div id="pos">X 0 · Z 0</div>
+        <div id="zone">Bosque abierto</div>
+      </div>
+      <div id="minimapWrap">
+        <div class="n">N</div>
+        <canvas id="minimap" width="190" height="190"></canvas>
+      </div>
+      <div id="crosshair">
+        <span class="t u"></span><span class="t d"></span><span class="t l"></span><span class="t r"></span><span class="dot"></span>
+      </div>
+      <div id="msg"></div>
+      <div id="helpbar">
+        <b>WASD</b> mover · <b>Shift</b> correr · <b>Ctrl/C</b> agacharse · <b>Espacio</b> saltar<br />
+        <b>L</b> linterna · <b>`</b> vuelo debug · <b>1/2/3</b> primaria/secund./cuchillo · <b>rueda</b> cambiar<br />
+        <b>R</b> recargar · <b>RMB</b> apuntar · <b>B</b> modo de fuego · <b>F</b> inspeccionar · <b>G/T</b> granadas · <b>U</b> equipo · <b>F1</b> debug<br />
+        <b>Q/E</b> inclinarse · <b>X</b> tumbarse · <b>Tab</b> arma anterior · <b>Shift</b> (apuntando) contener respiración · <b>H</b> tercera persona · <b>F2</b> modo foto · <b>7/8/9</b> teletransporte · <b>P</b> profiler · <b>Esc</b> menú
+      </div>
+    </div>
+
+    <div id="overlay">
+      <div class="panel">
+        <h1>BLACK VEIL — BOSQUE DENSO</h1>
+        <p>Mapa táctico procedural de ~1 km²: campamento abandonado al norte, cabaña de caza en el centro
+        y aserradero al sur, unidos por el puente sobre el arroyo. Bosque mixto boreal con ~40&#8202;000 árboles.</p>
+
+        <h2>CONTROLES</h2>
+        <div class="keys">
+          <b>WASD / Ratón</b><span>Movimiento y mirada (clic para capturar el ratón)</span>
+          <b>Shift</b><span>Correr</span>
+          <b>Ctrl o C</b><span>Agacharse</span>
+          <b>Espacio</b><span>Saltar (en vuelo debug: subir)</span>
+          <b>L</b><span>Linterna</span>
+          <b>F</b><span>Modo vuelo debug (C = bajar)</span>
+          <b>1 · 2 · rueda</b><span>Arma primaria / secundaria / cambiar</span>
+          <b>1 / 2 (repetir)</b><span>Ciclar primarias / secundarias</span>
+          <b>B</b><span>Modo de fuego (auto/semi)</span>
+          <b>F</b><span>Inspeccionar arma</span>
+          <b>G / T</b><span>Granada de frag (mantener = cocinar) / de humo</span>
+          <b>U</b><span>Equipamiento: miras, supresor, empuñadura, cargador</span>
+          <b>F1</b><span>Panel de depuración + calculadora TTK</span>
+          <b>Tab</b><span>Arma anterior (Q/E siguen siendo lean)</span>
+          <b>` (tecla ~)</b><span>Vuelo debug (F ahora es inspeccionar)</span>
+          <b>Ratón izq. / der.</b><span>Disparar / apuntar (ADS)</span>
+          <b>R</b><span>Recargar (táctica o vacía según cargador)</span>
+          <b>Q / E</b><span>Inclinarse (lean)</span>
+          <b>X</b><span>Tumbarse (prone)</span>
+          <b>Ctrl/C al correr</b><span>Deslizarse (slide)</span>
+          <b>7 · 8 · 9</b><span>Teletransporte: sur / centro / norte</span>
+          <b>P</b><span>Profiler de rendimiento (FPS, draw calls, triángulos)</span>
+          <b>H</b><span>Tercera persona (cuerpo visible)</span>
+          <b>F2</b><span>Modo foto (oculta el HUD)</span>
+          <b>Esc</b><span>Volver al menú</span>
+        </div>
+
+        <h2>CALIDAD Y CLIMA</h2>
+        <div class="row"><label for="qualitySel">Calidad</label>
+          <select id="qualitySel">
+            <option value="low">Bajo</option>
+            <option value="medium">Medio</option>
+            <option value="high" selected>Alto</option>
+            <option value="ultra">Ultra</option>
+          </select>
+        </div>
+        <div class="row"><label for="weatherSel">Clima / hora</label>
+          <select id="weatherSel">
+            <option value="dawn" selected>Amanecer</option>
+            <option value="dusk">Atardecer</option>
+            <option value="overcast">Nublado</option>
+            <option value="rain">Lluvia</option>
+            <option value="night">Noche</option>
+          </select>
+        </div>
+        <div class="row"><label for="densityRange">Densidad de árboles</label>
+          <span><input id="densityRange" type="range" min="25" max="180" value="100" /> <span class="val" id="densityVal">100%</span></span>
+        </div>
+        <div class="row"><label for="fogRange">Niebla</label>
+          <span><input id="fogRange" type="range" min="30" max="250" value="100" /> <span class="val" id="fogVal">100%</span></span>
+        </div>
+        <div class="row"><label for="windRange">Viento</label>
+          <span><input id="windRange" type="range" min="0" max="250" value="100" /> <span class="val" id="windVal">100%</span></span>
+        </div>
+        <div class="row"><label for="volumeRange">Volumen ambiente</label>
+          <span><input id="volumeRange" type="range" min="0" max="100" value="70" /> <span class="val" id="volumeVal">70%</span></span>
+        </div>
+        <div class="row"><label for="seedInput">Semilla del mundo</label>
+          <span><input id="seedInput" type="number" value="20261220" style="width:130px" />
+          <button id="seedBtn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(159,208,138,.4);padding:5px 10px;cursor:pointer;font-family:inherit">Aplicar y recargar</button></span>
+        </div>
+
+        <h2>COMBATE Y ACCESIBILIDAD</h2>
+        <div class="row"><label>Sangre</label>
+          <span><input id="bloodChk" type="checkbox" checked /> partículas de impacto</span>
+        </div>
+        <div class="row"><label>Sangriento (gore)</label>
+          <span><input id="goreChk" type="checkbox" /> separación de extremidades al morir</span>
+        </div>
+        <div class="row"><label>Ragdoll</label>
+          <span><input id="ragdollChk" type="checkbox" checked /> colapso corporal al morir</span>
+        </div>
+        <div class="row"><label>Enemigos (bots)</label>
+          <span><input id="botsChk" type="checkbox" checked /> IA activa en el mapa</span>
+        </div>
+        <div class="row"><label>Resolución dinámica</label>
+          <span><input id="dynResChk" type="checkbox" checked /> adapta el DPR a los FPS</span>
+        </div>
+        <div class="row"><label>Sensibilidad ratón</label>
+          <span><input id="sensRange" type="range" min="30" max="300" value="100" /> <span class="val" id="sensVal">100%</span></span>
+        </div>
+        <div class="row"><label>Modo</label>
+          <span>
+            <button id="freeplayBtn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(159,208,138,.4);padding:5px 10px;cursor:pointer;font-family:inherit">BOSQUE LIBRE</button>
+            <button id="mission1Btn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(216,177,58,.55);padding:5px 10px;cursor:pointer;font-family:inherit">MISIÓN 1 «BOSQUE»</button>
+            <button id="mission2Btn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(216,177,58,.55);padding:5px 10px;cursor:pointer;font-family:inherit">MISIÓN 2 «CASA SEGURA»</button>
+          </span>
+        </div>
+        <div class="row"><label>Guardar partida</label>
+          <span><button id="saveBtn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(159,208,138,.4);padding:5px 10px;cursor:pointer;font-family:inherit">GUARDAR</button>
+          <button id="loadBtn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(159,208,138,.4);padding:5px 10px;cursor:pointer;font-family:inherit">CARGAR</button>
+          <span id="saveNote" style="opacity:.75"></span></span>
+        </div>
+
+        <button id="playBtn">ENTRAR AL BOSQUE</button>
+        <p class="note">Todo el terreno, vegetación, estructuras y audio se generan proceduralmente desde la semilla;
+        no se descarga ningún asset. Cambiar calidad/clima se aplica al instante; la semilla recarga el mundo.</p>
+      </div>
+    </div>
+
+    <div id="perf"></div>
+    <div id="ammo"></div>
+    <div id="smokeTint"></div>
+    <div id="xhair"><span class="t u"></span><span class="t d"></span><span class="t l"></span><span class="t r"></span><span class="dot"></span></div>
+    <div id="hitmarker"></div>
+    <div id="objective" style="position:fixed;left:50%;top:52px;transform:translateX(-50%);z-index:44;display:none;background:rgba(8,10,6,.72);color:#d8e6c3;border:1px solid rgba(159,208,138,.4);padding:6px 14px;font-size:13px;letter-spacing:.06em;"></div>
+    <div id="subtitle" style="position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:45;display:none;max-width:640px;text-align:center;background:rgba(8,10,6,.78);color:#e8e4d2;border:1px solid rgba(216,177,58,.35);padding:7px 16px;font-size:15px;letter-spacing:.02em;"></div>
+    <div id="scopeOverlay">
+      <svg viewBox="0 0 100 100" fill="none" stroke="rgba(20,24,20,0.92)" stroke-width="0.35">
+        <circle cx="50" cy="50" r="37" stroke-width="0.5"/>
+        <circle cx="50" cy="50" r="24" stroke-width="0.18" opacity="0.55"/>
+        <line x1="13" y1="50" x2="87" y2="50"/>
+        <line x1="50" y1="13" x2="50" y2="87"/>
+        <line x1="42" y1="50" x2="58" y2="50" stroke-width="0.6"/>
+        <line x1="50" y1="42" x2="50" y2="58" stroke-width="0.6"/>
+        <circle cx="38" cy="50" r="0.45" fill="rgba(20,24,20,0.92)"/>
+        <circle cx="62" cy="50" r="0.45" fill="rgba(20,24,20,0.92)"/>
+        <circle cx="50" cy="38" r="0.45" fill="rgba(20,24,20,0.92)"/>
+        <circle cx="50" cy="62" r="0.45" fill="rgba(20,24,20,0.92)"/>
+      </svg>
+    </div>
+    <div id="loadout"><h3>EQUIPAMIENTO (U)</h3><div id="loadoutBody"></div></div>
+    <div id="debugPanel"></div>
+    <div id="errbar" style="display:none;position:fixed;left:12px;right:12px;bottom:12px;z-index:99;background:rgba(90,16,12,.92);color:#ffe9e4;border:1px solid #ff8a7a;padding:10px 14px;font-family:ui-monospace,monospace;font-size:12px;line-height:1.5;"></div>
+    <div id="loading">GENERANDO EL BOSQUE…</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

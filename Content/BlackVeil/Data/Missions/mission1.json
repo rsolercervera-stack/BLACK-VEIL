@@ -1,0 +1,66 @@
+{
+  "id": "mission1_bosque",
+  "title": "MISIÓN 1 — «BOSQUE»",
+  "briefing": [
+    "Mando: infiltra el bosque hasta la cabaña del centro y recupera la intel de la caja fuerte.",
+    "Después despeja el campamento norte. Aguanta la zona de tala y exfiltra al sur."
+  ],
+  "weather": "dawn",
+  "start": { "x": 8, "z": 458, "yawDeg": 180 },
+  "timeLimitSec": 900,
+  "enemies": [
+    { "tag": "camp_1", "enemyId": "soldier_rifle", "weaponId": "ak47", "x": -44, "z": -440, "yawDeg": 90, "patrol": [{ "x": -52, "z": -448 }, { "x": -10, "z": -434 }] },
+    { "tag": "camp_2", "enemyId": "soldier_rifle", "weaponId": "ak47", "x": -14, "z": -462, "yawDeg": 180, "patrol": [{ "x": -14, "z": -462 }, { "x": 16, "z": -450 }] },
+    { "tag": "camp_3", "enemyId": "soldier_rifle_veteran", "weaponId": "ak47", "x": -30, "z": -448, "yawDeg": 0 },
+    { "tag": "camp_4", "enemyId": "scout_smg", "weaponId": "mp5", "x": -24, "z": -420, "yawDeg": 0, "patrol": [{ "x": -24, "z": -420 }, { "x": -6, "z": -404 }] },
+    { "tag": "cabin_1", "enemyId": "soldier_rifle", "weaponId": "ak47", "x": 8, "z": 10, "yawDeg": 200 }
+  ],
+  "allies": [
+    { "enemyId": "squad_rifle", "weaponId": "m4a1", "x": 2, "z": 444, "yawDeg": 180 }
+  ],
+  "objectives": [
+    {
+      "id": "infiltrate",
+      "text": "Infiltra hasta la cabaña (sigilo: evita detecciones para la nota S)",
+      "type": "reach", "x": 0, "z": 0, "r": 24,
+      "radio": "Mando: estás en el claro de la cabaña. Recupera la intel.",
+      "checkpoint": { "x": 0, "z": 18, "yawDeg": 180 }
+    },
+    {
+      "id": "intel",
+      "text": "Recupera la intel junto a la cabaña (mantén la posición 3 s)",
+      "type": "intel", "x": 3, "z": 2, "r": 5, "holdSec": 3,
+      "radio": "Intel asegurada. El campamento norte es tu siguiente objetivo.",
+      "checkpoint": { "x": 0, "z": 18, "yawDeg": 0 }
+    },
+    {
+      "id": "clear_camp",
+      "text": "Despeja el campamento norte (4 hostiles)",
+      "type": "eliminate", "count": 4, "tagPrefix": "camp_",
+      "radio": "Campamento despejado. La zona de tala debe resistir un contraataque.",
+      "checkpoint": { "x": -30, "z": -448, "yawDeg": 0 }
+    },
+    {
+      "id": "defend",
+      "text": "Defiende la zona de tala al sur durante 45 s",
+      "type": "defend", "x": 35, "z": 395, "r": 34, "durationSec": 45,
+      "spawnOnStart": [
+        { "tag": "wave_1", "enemyId": "soldier_rifle", "weaponId": "ak47", "x": 55, "z": 420, "yawDeg": 0 },
+        { "tag": "wave_2", "enemyId": "soldier_rifle_veteran", "weaponId": "ak47", "x": 15, "z": 425, "yawDeg": 0 }
+      ],
+      "radio": "Zona de tala asegurada. Exfiltra al punto de extracción sur.",
+      "checkpoint": { "x": 35, "z": 395, "yawDeg": 180 }
+    },
+    {
+      "id": "extract",
+      "text": "Exfiltra al punto de extracción (sur)",
+      "type": "extract", "x": 8, "z": 458, "r": 14
+    }
+  ],
+  "debriefSuccess": [
+    "MISIÓN CUMPLIDA. Intel entregada, campamento despejado y escuadra intacta. Buen trabajo, agente."
+  ],
+  "debriefFail": [
+    "Misión fallida. La red ha perdido el rastro en el bosque. Reinténtalo."
+  ]
+}

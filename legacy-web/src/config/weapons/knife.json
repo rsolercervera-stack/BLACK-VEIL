@@ -1,0 +1,159 @@
+{
+  "id": "knife",
+  "displayName": "Cuchillo táctico",
+  "class": "melee",
+  "slot": "melee",
+  "ammoType": "none",
+  "fire": {
+    "modes": [
+      "melee"
+    ],
+    "defaultMode": "melee",
+    "rpm": 120,
+    "burstCount": 0
+  },
+  "magazine": {
+    "size": 0,
+    "reserve": 0,
+    "chamberRound": false
+  },
+  "reload": {
+    "tactical": 0,
+    "empty": 0,
+    "perShell": 0,
+    "cancelable": true,
+    "chamberTime": 0
+  },
+  "damage": {
+    "profile": [
+      {
+        "dist": 0,
+        "dmg": 55
+      }
+    ],
+    "zoneMultipliers": {
+      "head": 2.5,
+      "neck": 2.0,
+      "chest": 1.0,
+      "abdomen": 0.9,
+      "arm": 0.7,
+      "leg": 0.7,
+      "hand": 0.5,
+      "foot": 0.5
+    },
+    "penetration": {
+      "power": 0,
+      "maxMaterialThickness": {
+        "wood": 0,
+        "metal_thin": 0.03,
+        "concrete": 0.0
+      },
+      "damageLossPerPen": 0.4
+    }
+  },
+  "ballistics": {
+    "type": "melee",
+    "muzzleVelocity": 0,
+    "gravity": 0,
+    "tracerEvery": 0,
+    "pellets": 0,
+    "range": 2
+  },
+  "recoil": {
+    "pattern": [
+      [
+        0,
+        0
+      ]
+    ],
+    "randomness": 0.15,
+    "cameraRatio": 0.6,
+    "recoverySpeed": 6.0,
+    "recoverDelay": 0.08,
+    "adsMultiplier": 0.75,
+    "crouchMultiplier": 0.8,
+    "proneMultiplier": 0.6,
+    "firstShotMultiplier": 0.6
+  },
+  "spread": {
+    "hipBase": 0,
+    "adsBase": 0,
+    "movingPenalty": 2.5,
+    "sprintFirePenalty": 5.0,
+    "jumpPenalty": 6.0,
+    "perShotBloom": 0.25,
+    "maxBloom": 3.0,
+    "bloomRecovery": 4.0,
+    "crouchMultiplier": 0.7,
+    "proneMultiplier": 0.55
+  },
+  "ads": {
+    "time": 0.12,
+    "fovMultiplier": 1.0,
+    "sensitivityMultiplier": 1.0,
+    "moveSpeedMultiplier": 1.0,
+    "vignette": 0.1
+  },
+  "handling": {
+    "moveSpeedMultiplier": 1.05,
+    "sprintToFireTime": 0.0,
+    "equipTime": 0.3,
+    "unequipTime": 0.2
+  },
+  "sway": {
+    "idle": 0.3,
+    "moving": 0.8,
+    "ads": 0.3,
+    "inertia": 0.9
+  },
+  "audio": {
+    "pitch": 1.0,
+    "shotSuppressedPitch": 0.7,
+    "kind": "melee",
+    "volume": 1.0
+  },
+  "effects": {
+    "muzzleFlash": "none",
+    "tracerColor": 0,
+    "ejectPortOffset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "melee": {
+    "damage": 55,
+    "heavyDamage": 100,
+    "range": 1.9,
+    "arcDeg": 75,
+    "backstabAngleDeg": 65,
+    "swingTime": 0.38,
+    "heavyTime": 0.6,
+    "lungeSpeed": 3.4
+  },
+  "model": {
+    "firstPerson": "assets/models/weapons/knife.glb",
+    "proceduralFallback": "knife",
+    "sockets": {
+      "optic": [
+        0,
+        0.05,
+        -0.2
+      ],
+      "muzzle": [
+        0,
+        0.05,
+        -0.45
+      ],
+      "underbarrel": [
+        0,
+        -0.04,
+        -0.1
+      ]
+    }
+  },
+  "attachmentsAllowed": [],
+  "animations": {
+    "inspectDuration": 1.8
+  }
+}

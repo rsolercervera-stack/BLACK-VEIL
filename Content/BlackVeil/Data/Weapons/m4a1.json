@@ -1,0 +1,208 @@
+{
+  "ammoType": "5.56x45",
+  "fire": {
+    "modes": [
+      "auto",
+      "semi"
+    ],
+    "defaultMode": "auto",
+    "rpm": 800,
+    "burstCount": 3
+  },
+  "magazine": {
+    "size": 30,
+    "reserve": 120,
+    "chamberRound": true
+  },
+  "reload": {
+    "tactical": 2.2,
+    "empty": 2.8,
+    "perShell": 0.0,
+    "cancelable": true,
+    "chamberTime": 0.0
+  },
+  "damage": {
+    "profile": [
+      {
+        "dist": 0,
+        "dmg": 28
+      },
+      {
+        "dist": 30,
+        "dmg": 28
+      },
+      {
+        "dist": 80,
+        "dmg": 24
+      },
+      {
+        "dist": 150,
+        "dmg": 22
+      },
+      {
+        "dist": 250,
+        "dmg": 18
+      }
+    ],
+    "zoneMultipliers": {
+      "head": 2.5,
+      "neck": 2.0,
+      "chest": 1.0,
+      "abdomen": 0.9,
+      "arm": 0.7,
+      "leg": 0.7,
+      "hand": 0.5,
+      "foot": 0.5
+    },
+    "penetration": {
+      "power": 0.9,
+      "maxMaterialThickness": {
+        "wood": 0.12,
+        "metal_thin": 0.03,
+        "concrete": 0.0
+      },
+      "damageLossPerPen": 0.4
+    }
+  },
+  "ballistics": {
+    "type": "hitscan",
+    "muzzleVelocity": 880,
+    "gravity": 0,
+    "tracerEvery": 5,
+    "pellets": 1,
+    "range": 480
+  },
+  "recoil": {
+    "pattern": [
+      [
+        0,
+        0.55
+      ],
+      [
+        0.08,
+        0.65
+      ],
+      [
+        -0.08,
+        0.65
+      ],
+      [
+        0.12,
+        0.6
+      ],
+      [
+        -0.12,
+        0.6
+      ],
+      [
+        0.1,
+        0.55
+      ],
+      [
+        -0.1,
+        0.55
+      ],
+      [
+        0.08,
+        0.5
+      ],
+      [
+        -0.08,
+        0.5
+      ],
+      [
+        0.05,
+        0.5
+      ]
+    ],
+    "randomness": 0.1,
+    "cameraRatio": 0.55,
+    "recoverySpeed": 7.0,
+    "recoverDelay": 0.08,
+    "adsMultiplier": 0.7,
+    "crouchMultiplier": 0.8,
+    "proneMultiplier": 0.6,
+    "firstShotMultiplier": 0.6
+  },
+  "spread": {
+    "hipBase": 2.4,
+    "adsBase": 0.18,
+    "movingPenalty": 2.5,
+    "sprintFirePenalty": 5.0,
+    "jumpPenalty": 6.0,
+    "perShotBloom": 0.2,
+    "maxBloom": 2.4,
+    "bloomRecovery": 4.0,
+    "crouchMultiplier": 0.7,
+    "proneMultiplier": 0.55
+  },
+  "ads": {
+    "time": 0.22,
+    "fovMultiplier": 0.82,
+    "sensitivityMultiplier": 0.8,
+    "moveSpeedMultiplier": 0.75,
+    "vignette": 0.1
+  },
+  "handling": {
+    "moveSpeedMultiplier": 0.97,
+    "sprintToFireTime": 0.22,
+    "equipTime": 0.55,
+    "unequipTime": 0.35
+  },
+  "sway": {
+    "idle": 0.4,
+    "moving": 1.0,
+    "ads": 0.2,
+    "inertia": 0.8
+  },
+  "audio": {
+    "pitch": 1.12,
+    "shotSuppressedPitch": 0.784,
+    "kind": "rifle",
+    "volume": 1.0
+  },
+  "effects": {
+    "muzzleFlash": "rifle_flash",
+    "tracerColor": 16765562,
+    "ejectPortOffset": [
+      0.05,
+      0.03,
+      -0.06
+    ]
+  },
+  "model": {
+    "firstPerson": "assets/models/weapons/m4a1.glb",
+    "proceduralFallback": "m4a1",
+    "sockets": {
+      "optic": [
+        0,
+        0.09,
+        -0.05
+      ],
+      "muzzle": [
+        0,
+        0.05,
+        -0.75
+      ],
+      "underbarrel": [
+        0,
+        -0.05,
+        -0.38
+      ]
+    }
+  },
+  "attachmentsAllowed": [
+    "red_dot",
+    "acog",
+    "suppressor",
+    "foregrip",
+    "ext_mag"
+  ],
+  "animations": {
+    "inspectDuration": 2.2
+  },
+  "id": "m4a1",
+  "displayName": "M4A1",
+  "class": "assault_rifle",
+  "slot": "primary"
+}
