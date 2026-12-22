@@ -45,7 +45,7 @@ public:
 	float BaseFieldOfView = 90.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Camera")
-	float AimFieldOfView = 55.0f;
+	float AimFieldOfView = 75.0f; // HOTFIX 023A: tactical ADS magnification from 90 base
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BV|Camera")
 	float FovTransitionSpeed = 10.0f;

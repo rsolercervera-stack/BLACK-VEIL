@@ -105,12 +105,23 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> MetalParts;
 	TArray<TObjectPtr<UStaticMeshComponent>> AllPartComponents;
 
+	// HOTFIX 023A: first-person arms (owner-only, never dropped with the
+	// weapon), emissive sight parts, and reciprocation (slide/bolt).
+	TArray<TObjectPtr<UStaticMeshComponent>> ArmParts;
+	TArray<TObjectPtr<UStaticMeshComponent>> RedDotParts;
+	TArray<TObjectPtr<UStaticMeshComponent>> SightDotParts;
+	TArray<TObjectPtr<UStaticMeshComponent>> ReciprocatingParts;
+	TArray<FVector> ReciprocatingBaseLocations;
+	float SlideOffsetCm = 0.0f;
+	float SlideVelocityCm = 0.0f;
+
 	UStaticMesh* ResolveBasicMesh(UStaticMesh* CachedMesh, const TCHAR* Path);
 	UStaticMeshComponent* MakePart(FName Name, UStaticMesh* Mesh, const FVector& Location,
 		const FRotator& Rotation, const FVector& Scale, bool bMetal);
 	void BuildProceduralPresentation(EBVWeaponCategory Category, FName WeaponId);
 	void BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bIsPrecision);
 	void BuildPistolSilhouette();
+	void RegisterReciprocatingPart(UStaticMeshComponent* Part);
 	void ConfigurePresentationVisibility();
 	void ApplyPresentationMaterials();
 };

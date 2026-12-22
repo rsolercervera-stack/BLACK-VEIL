@@ -1,5 +1,7 @@
 #include "Weapons/BVWeaponBase.h"
 #include "Core/BVLog.h"
+#include "Characters/BVPlayerCharacter.h" // HOTFIX 023A: camera fire kick
+#include "Camera/BVCameraComponent.h"
 #include "Weapons/BVWeaponDefinition.h"
 #include "Core/BVTypes.h"
 #include "Components/StaticMeshComponent.h"
@@ -106,6 +108,15 @@ UStaticMesh* ABVWeaponBase::ResolveBasicMesh(UStaticMesh* CachedMesh, const TCHA
 	return LoadObject<UStaticMesh>(nullptr, Path);
 }
 
+void ABVWeaponBase::RegisterReciprocatingPart(UStaticMeshComponent* Part)
+{
+	if (Part)
+	{
+		ReciprocatingParts.Add(Part);
+		ReciprocatingBaseLocations.Add(Part->GetRelativeLocation());
+	}
+}
+
 UStaticMeshComponent* ABVWeaponBase::MakePart(FName Name, UStaticMesh* Mesh, const FVector& Location,
 	const FRotator& Rotation, const FVector& Scale, bool bMetal)
 {
@@ -155,25 +166,38 @@ void ABVWeaponBase::BuildProceduralPresentation(EBVWeaponCategory Category, FNam
 		BuildRifleSilhouette(bCompact, bIsShotgun, bIsPrecision);
 	}
 
-	// Provisional FP arms/hands (Phase 018 placeholder, clearly procedural):
-	// support arm reaches under the handguard, firing arm fills the grip.
+	// HOTFIX 023A: tactical FP arms - sleeved forearms (two segments each),
+	// gloved hands and finger wraps gripping the weapon. Tracked in
+	// ArmParts: owner-only visibility, hidden when the weapon is dropped.
 	if (Category == EBVWeaponCategory::Pistol)
 	{
-		MakePart(TEXT("Part_ForearmGrip"), Cylinder, FVector(-9.0f, 4.0f, -16.0f),
-			FRotator(52.0f, -12.0f, 0.0f), FVector(0.055f, 0.055f, 0.30f), false);
-		MakePart(TEXT("Part_HandGrip"), Sphere, FVector(-4.0f, 0.0f, -9.0f),
-			FRotator::ZeroRotator, FVector(0.055f, 0.045f, 0.075f), false);
+		ArmParts.Add(MakePart(TEXT("Part_ForearmGrip"), Cylinder, FVector(-9.0f, 4.0f, -16.0f),
+			FRotator(52.0f, -12.0f, 0.0f), FVector(0.06f, 0.06f, 0.30f), false));
+		ArmParts.Add(MakePart(TEXT("Part_HandGrip"), Sphere, FVector(-4.0f, 0.0f, -9.0f),
+			FRotator::ZeroRotator, FVector(0.058f, 0.048f, 0.078f), false));
+		ArmParts.Add(MakePart(TEXT("Part_FingersGrip"), Cube, FVector(-1.5f, 0.0f, -9.5f),
+			FRotator(-14.0f, 0.0f, 0.0f), FVector(0.045f, 0.042f, 0.07f), false));
+		ArmParts.Add(MakePart(TEXT("Part_HandSupport"), Sphere, FVector(4.0f, 0.0f, -7.0f),
+			FRotator::ZeroRotator, FVector(0.055f, 0.045f, 0.06f), false));
+		ArmParts.Add(MakePart(TEXT("Part_FingersSupport"), Cube, FVector(6.5f, 0.0f, -5.5f),
+			FRotator(10.0f, 0.0f, 0.0f), FVector(0.05f, 0.04f, 0.035f), false));
 	}
 	else
 	{
-		MakePart(TEXT("Part_ForearmSupport"), Cylinder, FVector(26.0f, -8.0f, -11.0f),
-			FRotator(74.0f, 16.0f, 0.0f), FVector(0.06f, 0.06f, 0.34f), false);
-		MakePart(TEXT("Part_HandSupport"), Sphere, FVector(36.0f, -2.0f, -6.0f),
-			FRotator::ZeroRotator, FVector(0.07f, 0.05f, 0.045f), false);
-		MakePart(TEXT("Part_ForearmGrip"), Cylinder, FVector(-18.0f, 6.0f, -17.0f),
-			FRotator(55.0f, -14.0f, 0.0f), FVector(0.06f, 0.06f, 0.32f), false);
-		MakePart(TEXT("Part_HandGrip"), Sphere, FVector(-13.0f, 0.0f, -9.0f),
-			FRotator::ZeroRotator, FVector(0.06f, 0.05f, 0.08f), false);
+		ArmParts.Add(MakePart(TEXT("Part_ForearmSupport"), Cylinder, FVector(23.0f, -9.0f, -13.0f),
+			FRotator(68.0f, 14.0f, 0.0f), FVector(0.072f, 0.072f, 0.30f), false));
+		ArmParts.Add(MakePart(TEXT("Part_ForearmSupport2"), Cylinder, FVector(33.0f, -5.0f, -8.0f),
+			FRotator(76.0f, 10.0f, 0.0f), FVector(0.068f, 0.068f, 0.22f), false));
+		ArmParts.Add(MakePart(TEXT("Part_HandSupport"), Sphere, FVector(38.0f, -2.0f, -5.5f),
+			FRotator::ZeroRotator, FVector(0.075f, 0.052f, 0.05f), false));
+		ArmParts.Add(MakePart(TEXT("Part_FingersSupport"), Cube, FVector(40.0f, 0.0f, -4.2f),
+			FRotator(18.0f, 0.0f, 0.0f), FVector(0.085f, 0.046f, 0.03f), false));
+		ArmParts.Add(MakePart(TEXT("Part_ForearmGrip"), Cylinder, FVector(-17.0f, 6.0f, -17.0f),
+			FRotator(54.0f, -13.0f, 0.0f), FVector(0.072f, 0.072f, 0.29f), false));
+		ArmParts.Add(MakePart(TEXT("Part_HandGrip"), Sphere, FVector(-12.5f, 0.0f, -9.5f),
+			FRotator::ZeroRotator, FVector(0.065f, 0.052f, 0.085f), false));
+		ArmParts.Add(MakePart(TEXT("Part_FingersGrip"), Cube, FVector(-10.0f, 0.0f, -8.0f),
+			FRotator(-14.0f, 0.0f, 0.0f), FVector(0.05f, 0.046f, 0.09f), false));
 	}
 
 }
@@ -189,14 +213,43 @@ void ABVWeaponBase::BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bI
 	const float BarrelLen = bIsPrecision ? 42.0f : (bCompact ? 10.0f : (bIsShotgun ? 26.0f : 20.0f));
 	const float GX = ReceiverLen * 0.5f + HandguardLen * 0.5f; // handguard centre X
 
-	MakePart(TEXT("Part_Receiver"), Cube, FVector(0.0f, 0.0f, 0.0f), FRotator::ZeroRotator,
-		FVector(ReceiverLen / 100.0f, 0.058f, 0.078f), false); // HOTFIX 022: slimmer receiver
-	MakePart(TEXT("Part_Handguard"), Cube, FVector(GX, 0.0f, 0.5f), FRotator::ZeroRotator,
-		FVector(HandguardLen / 100.0f, 0.062f, 0.062f), bIsShotgun);
+	// HOTFIX 023A: split upper/lower receiver (dark matte metal up top).
+	MakePart(TEXT("Part_LowerReceiver"), Cube, FVector(0.0f, 0.0f, -1.4f), FRotator::ZeroRotator,
+		FVector(ReceiverLen / 100.0f, 0.056f, 0.046f), false);
+	UStaticMeshComponent* UpperReceiver = MakePart(TEXT("Part_UpperReceiver"), Cube, FVector(0.0f, 0.0f, 3.0f), FRotator::ZeroRotator,
+		FVector(ReceiverLen / 100.0f, 0.05f, 0.042f), true);
+	RegisterReciprocatingPart(UpperReceiver);
+	UStaticMeshComponent* ChargingHandle = MakePart(TEXT("Part_ChargingHandle"), Cube, FVector(-ReceiverLen * 0.5f - 1.5f, 0.0f, 4.4f), FRotator::ZeroRotator,
+		FVector(0.05f, 0.055f, 0.016f), true);
+	RegisterReciprocatingPart(ChargingHandle);
+	// HOTFIX 023A: three handguard segments with cooling gaps.
+	{
+		const float SegLen = HandguardLen / 3.0f;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const float SegX = GX - HandguardLen * 0.5f + SegLen * (static_cast<float>(i) + 0.5f);
+			MakePart(*FString::Printf(TEXT("Part_Handguard%d"), i), Cube, FVector(SegX, 0.0f, 0.5f), FRotator::ZeroRotator,
+				FVector((SegLen - 1.2f) / 100.0f, 0.06f, 0.06f), bIsShotgun);
+		}
+		// Picatinny rail teeth along the top rail.
+		for (int32 i = 0; i < 10; ++i)
+		{
+			const float ToothX = -ReceiverLen * 0.38f + i * ((GX + HandguardLen * 0.45f + ReceiverLen * 0.38f) / 9.0f);
+			MakePart(*FString::Printf(TEXT("Part_RailTooth%d"), i), Cube, FVector(ToothX, 0.0f, 6.9f), FRotator::ZeroRotator,
+				FVector(0.012f, 0.024f, 0.013f), true);
+		}
+	}
 	MakePart(TEXT("Part_Barrel"), Cylinder, FVector(GX + HandguardLen * 0.5f + BarrelLen * 0.5f, 0.0f, 1.5f),
 		AxisX, FVector(bIsShotgun ? 0.032f : 0.022f, bIsShotgun ? 0.032f : 0.022f, BarrelLen / 100.0f), true);
 	MakePart(TEXT("Part_MuzzleBrake"), Cylinder, FVector(GX + HandguardLen * 0.5f + BarrelLen + 2.5f, 0.0f, 1.5f),
 		AxisX, FVector(0.038f, 0.038f, 0.06f), true);
+	// HOTFIX 023A: slotted flash-hider rings ahead of the brake.
+	for (int32 i = 0; i < 3; ++i)
+	{
+		MakePart(*FString::Printf(TEXT("Part_FlashHiderRing%d"), i), Cylinder,
+			FVector(GX + HandguardLen * 0.5f + BarrelLen + 5.5f + static_cast<float>(i) * 1.7f, 0.0f, 1.5f),
+			AxisX, FVector(0.044f, 0.044f, 0.009f), true);
+	}
 	MakePart(TEXT("Part_TopRail"), Cube, FVector(2.0f, 0.0f, 5.8f), FRotator::ZeroRotator,
 		FVector((ReceiverLen + HandguardLen * 0.6f) / 100.0f, 0.02f, 0.012f), true);
 	MakePart(TEXT("Part_FrontSight"), Cube, FVector(GX + HandguardLen * 0.42f, 0.0f, 8.0f), FRotator::ZeroRotator,
@@ -205,8 +258,22 @@ void ABVWeaponBase::BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bI
 		FRotator(6.0f, 0.0f, 0.0f), FVector(0.16f, 0.05f, 0.075f), false); // HOTFIX 022: shorter stock, clear of the camera
 	MakePart(TEXT("Part_Grip"), Cube, FVector(-ReceiverLen * 0.32f, 0.0f, -8.0f),
 		FRotator(-18.0f, 0.0f, 0.0f), FVector(0.04f, 0.045f, 0.11f), false);
-	MakePart(TEXT("Part_Magazine"), Cube, FVector(ReceiverLen * 0.18f, 0.0f, -10.0f),
-		FRotator(bCompact ? 4.0f : 12.0f, 0.0f, 0.0f), FVector(0.05f, 0.058f, bCompact ? 0.19f : 0.16f), bIsShotgun);
+	// HOTFIX 023A: curved STANAG magazine in three angled segments.
+	{
+		const float MagBaseX = ReceiverLen * 0.18f;
+		const float BasePitch = bCompact ? 4.0f : 10.0f;
+		const float SegHeights[3] = { 6.0f, 5.6f, 5.2f };
+		float SegX = MagBaseX;
+		float SegZ = -6.0f;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const float Pitch = BasePitch + static_cast<float>(i) * 11.0f;
+			MakePart(*FString::Printf(TEXT("Part_Magazine%d"), i), Cube, FVector(SegX, 0.0f, SegZ - SegHeights[i] * 0.5f),
+				FRotator(Pitch, 0.0f, 0.0f), FVector(0.046f, 0.056f, SegHeights[i] / 100.0f), bIsShotgun);
+			SegX += 2.1f;
+			SegZ -= SegHeights[i] - 0.8f;
+		}
+	}
 	MakePart(TEXT("Part_EjectionPort"), Cube, FVector(4.0f, -3.8f, 1.5f), FRotator::ZeroRotator,
 		FVector(0.09f, 0.008f, 0.03f), true);
 
@@ -238,6 +305,14 @@ void ABVWeaponBase::BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bI
 			FVector(0.09f, 0.04f, 0.045f), false);
 		MakePart(TEXT("Part_OpticGlass"), Cylinder, FVector(6.8f, 0.0f, 8.6f), AxisX,
 			FVector(0.032f, 0.032f, 0.012f), true);
+		// HOTFIX 023A: holo frame posts + emissive red dot (MI_BV_RedDot).
+		MakePart(TEXT("Part_OpticPostF"), Cube, FVector(6.2f, 0.0f, 10.4f), FRotator::ZeroRotator,
+			FVector(0.01f, 0.012f, 0.036f), true);
+		MakePart(TEXT("Part_OpticPostR"), Cube, FVector(-2.2f, 0.0f, 10.4f), FRotator::ZeroRotator,
+			FVector(0.01f, 0.012f, 0.036f), true);
+		UStaticMeshComponent* RedDot = MakePart(TEXT("Part_RedDot"), Sphere, FVector(6.4f, 0.0f, 9.4f), FRotator::ZeroRotator,
+			FVector(0.006f, 0.006f, 0.006f), true);
+		RedDotParts.Add(RedDot);
 		MakePart(TEXT("Part_Foregrip"), Cube, FVector(GX + 3.0f, 0.0f, -6.5f),
 			FRotator(-10.0f, 0.0f, 0.0f), FVector(0.035f, 0.04f, 0.07f), false);
 		if (bCompact)
@@ -257,12 +332,27 @@ void ABVWeaponBase::BuildPistolSilhouette()
 	UStaticMesh* Cylinder = ResolveBasicMesh(CachedCylinderMesh, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	const FRotator AxisX(90.0f, 0.0f, 0.0f);
 
-	MakePart(TEXT("Part_Slide"), Cube, FVector(2.0f, 0.0f, 2.0f), FRotator::ZeroRotator,
+	UStaticMeshComponent* Slide = MakePart(TEXT("Part_Slide"), Cube, FVector(2.0f, 0.0f, 2.0f), FRotator::ZeroRotator,
 		FVector(0.19f, 0.032f, 0.045f), true);
+	RegisterReciprocatingPart(Slide);
+	// HOTFIX 023A: slide serrations (cocking grooves) at the rear.
+	for (int32 i = 0; i < 5; ++i)
+	{
+		MakePart(*FString::Printf(TEXT("Part_SlideSerration%d"), i), Cube,
+			FVector(-6.2f + static_cast<float>(i) * 0.95f, 0.0f, 2.1f), FRotator(-18.0f, 0.0f, 0.0f),
+			FVector(0.007f, 0.034f, 0.032f), true);
+	}
 	MakePart(TEXT("Part_Frame"), Cube, FVector(0.5f, 0.0f, -1.2f), FRotator::ZeroRotator,
 		FVector(0.17f, 0.03f, 0.03f), false);
 	MakePart(TEXT("Part_Grip"), Cube, FVector(-4.5f, 0.0f, -8.0f), FRotator(-14.0f, 0.0f, 0.0f),
 		FVector(0.042f, 0.036f, 0.115f), false);
+	// HOTFIX 023A: textured grip ribs.
+	for (int32 i = 0; i < 3; ++i)
+	{
+		MakePart(*FString::Printf(TEXT("Part_GripRib%d"), i), Cube,
+			FVector(-3.4f - static_cast<float>(i) * 0.9f, 0.0f, -5.4f - static_cast<float>(i) * 2.7f),
+			FRotator(-14.0f, 0.0f, 0.0f), FVector(0.05f, 0.04f, 0.011f), false);
+	}
 	MakePart(TEXT("Part_TriggerGuard"), Cube, FVector(3.5f, 0.0f, -5.8f), FRotator::ZeroRotator,
 		FVector(0.075f, 0.008f, 0.01f), true);
 	MakePart(TEXT("Part_Barrel"), Cylinder, FVector(12.0f, 0.0f, 1.8f), AxisX,
@@ -271,6 +361,19 @@ void ABVWeaponBase::BuildPistolSilhouette()
 		FVector(0.012f, 0.006f, 0.016f), true);
 	MakePart(TEXT("Part_RearSight"), Cube, FVector(-6.5f, 0.0f, 5.0f), FRotator::ZeroRotator,
 		FVector(0.02f, 0.024f, 0.016f), true);
+	// HOTFIX 023A: 3-dot contrast sights (emissive dots on top).
+	{
+		UStaticMeshComponent* FrontDot = MakePart(TEXT("Part_FrontDot"), Sphere, FVector(10.5f, 0.0f, 6.0f), FRotator::ZeroRotator,
+			FVector(0.008f, 0.008f, 0.006f), true);
+		SightDotParts.Add(FrontDot);
+		for (int32 i = 0; i < 2; ++i)
+		{
+			UStaticMeshComponent* RearDot = MakePart(*FString::Printf(TEXT("Part_RearDot%d"), i), Sphere,
+				FVector(-6.5f, (i == 0 ? -0.9f : 0.9f), 6.0f), FRotator::ZeroRotator,
+				FVector(0.009f, 0.008f, 0.006f), true);
+			SightDotParts.Add(RearDot);
+		}
+	}
 	MakePart(TEXT("Part_MagPlate"), Cube, FVector(-6.2f, 0.0f, -13.8f), FRotator(-14.0f, 0.0f, 0.0f),
 		FVector(0.05f, 0.04f, 0.012f), false);
 
@@ -350,6 +453,17 @@ void ABVWeaponBase::ConfigurePresentationVisibility()
 	{
 		WeaponMeshComponent->SetCastShadow(!bLocalOwner);
 	}
+
+	// HOTFIX 023A: FP arms are owner-only and disappear with the weapon.
+	for (UStaticMeshComponent* Part : ArmParts)
+	{
+		if (Part)
+		{
+			Part->SetOnlyOwnerSee(true);
+			Part->SetOwnerNoSee(false);
+			Part->SetVisibility(bLocalOwner);
+		}
+	}
 }
 
 void ABVWeaponBase::ApplyPresentationMaterials()
@@ -381,6 +495,9 @@ void ABVWeaponBase::ApplyPresentationMaterials()
 
 	ApplyToParts(TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_WeaponPolymer.MI_BV_WeaponPolymer"), PolymerParts, TEXT("MI_BV_WeaponPolymer"));
 	ApplyToParts(TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_WeaponMetal.MI_BV_WeaponMetal"), MetalParts, TEXT("MI_BV_WeaponMetal"));
+	// HOTFIX 023A: emissive sight parts override the metal pass when present.
+	ApplyToParts(TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_RedDot.MI_BV_RedDot"), RedDotParts, TEXT("MI_BV_RedDot"));
+	ApplyToParts(TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_SightDot.MI_BV_SightDot"), SightDotParts, TEXT("MI_BV_SightDot"));
 
 	if (UMaterialInterface* Flash = LoadObject<UMaterialInterface>(nullptr,
 		TEXT("/Game/BlackVeil/Materials/Instances/MI_BV_MuzzleFlash.MI_BV_MuzzleFlash")))
@@ -399,6 +516,18 @@ void ABVWeaponBase::ApplyPresentationMaterials()
 
 void ABVWeaponBase::PlayMuzzleFlash()
 {
+	// HOTFIX 023A: reciprocating slide/bolt kick + subtle camera punch
+	// for the local shooter only (settings-gated inside the camera).
+	SlideVelocityCm -= 340.0f;
+	SetActorTickEnabled(true);
+	if (ABVPlayerCharacter* PlayerCharacter = Cast<ABVPlayerCharacter>(GetOwner()))
+	{
+		if (UBVCameraComponent* Camera = PlayerCharacter->GetBVPlayerCamera())
+		{
+			Camera->AddHitReaction(0.10f);
+		}
+	}
+
 	MuzzleFlashRemainingSeconds = MuzzleFlashDurationSeconds;
 	if (MuzzleFlashComponent)
 	{
@@ -419,9 +548,40 @@ void ABVWeaponBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	// HOTFIX 023A: slide/bolt reciprocation spring (visual only). Kicked
+	// by PlayMuzzleFlash, critically damped back to battery.
+	bool bSlideActive = false;
+	if (!FMath::IsNearlyZero(SlideVelocityCm) || !FMath::IsNearlyZero(SlideOffsetCm))
+	{
+		SlideVelocityCm += (-SlideOffsetCm * 240.0f - SlideVelocityCm * 17.0f) * DeltaSeconds;
+		SlideOffsetCm = FMath::Clamp(SlideOffsetCm + SlideVelocityCm * DeltaSeconds, -6.0f, 1.2f);
+		if (FMath::Abs(SlideOffsetCm) < 0.04f && FMath::Abs(SlideVelocityCm) < 2.0f)
+		{
+			SlideOffsetCm = 0.0f;
+			SlideVelocityCm = 0.0f;
+		}
+		else
+		{
+			bSlideActive = true;
+		}
+		for (int32 i = 0; i < ReciprocatingParts.Num(); ++i)
+		{
+			if (UStaticMeshComponent* Part = ReciprocatingParts[i].Get())
+			{
+				Part->SetRelativeLocation(FVector(
+					ReciprocatingBaseLocations[i].X + SlideOffsetCm,
+					ReciprocatingBaseLocations[i].Y,
+					ReciprocatingBaseLocations[i].Z));
+			}
+		}
+	}
+
 	if (MuzzleFlashRemainingSeconds <= 0.0f)
 	{
-		SetActorTickEnabled(false);
+		if (!bSlideActive)
+		{
+			SetActorTickEnabled(false);
+		}
 		return;
 	}
 
@@ -442,7 +602,10 @@ void ABVWeaponBase::Tick(float DeltaSeconds)
 			MuzzleFlashLight->SetIntensity(0.0f);
 			MuzzleFlashLight->SetVisibility(false);
 		}
-		SetActorTickEnabled(false);
+		if (!bSlideActive)
+		{
+			SetActorTickEnabled(false);
+		}
 	}
 }
 
@@ -459,6 +622,16 @@ void ABVWeaponBase::SetDroppedPhysicsEnabled(bool bEnabled)
 {
 	if (bEnabled && bUsingProcedural)
 	{
+		// HOTFIX 023A: first-person arms stay with the shooter, not the gun.
+		for (UStaticMeshComponent* Part : ArmParts)
+		{
+			if (Part)
+			{
+				Part->SetVisibility(false);
+				Part->SetSimulatePhysics(false);
+				Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
+		}
 		for (UStaticMeshComponent* Part : AllPartComponents)
 		{
 			if (!Part)
