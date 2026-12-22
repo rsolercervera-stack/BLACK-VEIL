@@ -33,7 +33,21 @@ Con un solo comando (`npm run dev`) el mapa se genera y queda jugable en el nave
 | L | Linterna |
 | F | Modo vuelo debug (C = bajar) |
 | 1 · 2 · 3 | Teletransporte: despliegue sur / claro central / campamento norte |
-| Esc | Volver al menú (calidad, clima, semilla) |
+| H | Tercera persona (cuerpo visible: piernas al mirar abajo también en FP) |
+| F2 | Modo foto (oculta el HUD) |
+| , / . | Órdenes a la escuadra aliada: seguir / mantener posiciones |
+| P | Panel de rendimiento (FPS, draws, triángulos, GPU ms) |
+| Esc | Volver al menú (calidad, clima, semilla, guardados) |
+
+### Campaña (V3)
+Desde el menú: **Misión 1 «Bosque»** (amanecer: infiltración sigilosa, intel en la cabaña,
+despeje del campamento norte, defensa de la zona de tala y exfiltración) y **Misión 2
+«Casa Segura»** (noche: asalto a la casa segura con civiles identificables —matar a un civil
+falla la misión—, intel en la caseta trasera y aguante de la alarma). Objetivos con
+puntos de control, diálogos por radio con subtítulos y nota final S/A/B/C según
+detecciones, muertes y bajas civiles. Los ajustes (calidad, clima, toggles de
+sangre/gore/ragdoll/bots, sensibilidad) persisten en `localStorage`, y hay
+guardado/carga de partida en el menú de pausa.
 
 En el menú puedes cambiar **calidad** (Bajo/Medio/Alto/Ultra), **clima** (Amanecer, Atardecer,
 Nublado, Lluvia), densidad de árboles, niebla, viento, volumen y la **semilla del mundo**
@@ -262,7 +276,9 @@ vite.config.js      servidor dev/preview (host abierto para preview)
   `woodPlanksTexture`, `rustedMetalTexture`, `concreteTexture`, `groundDetailTexture`):
   sustituye cada función por la carga de un pack CC0 de Poly Haven/ambientCG (albedo 2K +
   normal OpenGL + roughness) manteniendo la misma API, y el resto del mapa no cambia.
-- No hay NavMesh de bots ni modo multijugador: el mapa está preparado (spawns, banderas,
-  bombas, rutas) para añadirlos; el alcance de esta entrega es el entorno + jugador de prueba.
+- Bots con IA (percepción, patrullas, combate) y dos misiones de campaña están activos
+  desde V3 (ver arriba); no hay NavMesh (dirección sobre el heightfield) ni multijugador.
+  El ragdoll es procedural (colapso animado), no rigid-body: la ruta de mejora Rapier está
+  documentada en `docs/TECH_EVAL_V3.md` junto al resto de decisiones tecnológicas.
 - Capturas: esta entrega se valida con `npm run build` limpio; las capturas dependen de tu GPU
   (haz una en el claro de la cabaña al amanecer con calidad Ultra para el README si quieres).
