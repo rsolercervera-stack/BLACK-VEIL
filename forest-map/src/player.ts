@@ -69,6 +69,8 @@ export class PlayerController {
   sensMult = 1;
   /** Camera trauma 0..1 (explosions, near misses); decays in update. */
   trauma = 0;
+  /** Mouse sensitivity multiplier from settings (Phase F). */
+  sensitivityScale = 1;
   /** Public copy of the stride phase for body/leg animation (Phase D). */
   stridePhase = 0;
   private leanCur = 0;
@@ -118,7 +120,7 @@ export class PlayerController {
     window.addEventListener('blur', () => this.keys.clear());
     document.addEventListener('mousemove', (ev) => {
       if (document.pointerLockElement !== this.dom) return;
-      const sens = 0.0022 * this.sensMult;
+      const sens = 0.0022 * this.sensMult * this.sensitivityScale;
       this.yaw -= ev.movementX * sens;
       this.pitch -= ev.movementY * sens;
       this.pitch = clamp(this.pitch, -1.45, 1.45);

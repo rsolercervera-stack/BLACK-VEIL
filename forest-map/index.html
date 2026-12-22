@@ -182,6 +182,8 @@
           <b>Ctrl/C al correr</b><span>Deslizarse (slide)</span>
           <b>7 · 8 · 9</b><span>Teletransporte: sur / centro / norte</span>
           <b>P</b><span>Profiler de rendimiento (FPS, draw calls, triángulos)</span>
+          <b>H</b><span>Tercera persona (cuerpo visible)</span>
+          <b>F2</b><span>Modo foto (oculta el HUD)</span>
           <b>Esc</b><span>Volver al menú</span>
         </div>
 
@@ -218,6 +220,38 @@
         <div class="row"><label for="seedInput">Semilla del mundo</label>
           <span><input id="seedInput" type="number" value="20261220" style="width:130px" />
           <button id="seedBtn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(159,208,138,.4);padding:5px 10px;cursor:pointer;font-family:inherit">Aplicar y recargar</button></span>
+        </div>
+
+        <h2>COMBATE Y ACCESIBILIDAD</h2>
+        <div class="row"><label>Sangre</label>
+          <span><input id="bloodChk" type="checkbox" checked /> partículas de impacto</span>
+        </div>
+        <div class="row"><label>Sangriento (gore)</label>
+          <span><input id="goreChk" type="checkbox" /> separación de extremidades al morir</span>
+        </div>
+        <div class="row"><label>Ragdoll</label>
+          <span><input id="ragdollChk" type="checkbox" checked /> colapso corporal al morir</span>
+        </div>
+        <div class="row"><label>Enemigos (bots)</label>
+          <span><input id="botsChk" type="checkbox" checked /> IA activa en el mapa</span>
+        </div>
+        <div class="row"><label>Resolución dinámica</label>
+          <span><input id="dynResChk" type="checkbox" checked /> adapta el DPR a los FPS</span>
+        </div>
+        <div class="row"><label>Sensibilidad ratón</label>
+          <span><input id="sensRange" type="range" min="30" max="300" value="100" /> <span class="val" id="sensVal">100%</span></span>
+        </div>
+        <div class="row"><label>Modo</label>
+          <span>
+            <button id="freeplayBtn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(159,208,138,.4);padding:5px 10px;cursor:pointer;font-family:inherit">BOSQUE LIBRE</button>
+            <button id="mission1Btn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(216,177,58,.55);padding:5px 10px;cursor:pointer;font-family:inherit">MISIÓN 1 «BOSQUE»</button>
+            <button id="mission2Btn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(216,177,58,.55);padding:5px 10px;cursor:pointer;font-family:inherit">MISIÓN 2 «CASA SEGURA»</button>
+          </span>
+        </div>
+        <div class="row"><label>Guardar partida</label>
+          <span><button id="saveBtn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(159,208,138,.4);padding:5px 10px;cursor:pointer;font-family:inherit">GUARDAR</button>
+          <button id="loadBtn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(159,208,138,.4);padding:5px 10px;cursor:pointer;font-family:inherit">CARGAR</button>
+          <span id="saveNote" style="opacity:.75"></span></span>
         </div>
 
         <button id="playBtn">ENTRAR AL BOSQUE</button>

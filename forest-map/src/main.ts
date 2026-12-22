@@ -419,8 +419,8 @@ async function init(): Promise<void> {
   const weatherSel = document.getElementById('weatherSel') as HTMLSelectElement;
   qualitySel.value = config.quality;
   weatherSel.value = config.weather;
-  qualitySel.addEventListener('change', () => applyQuality(qualitySel.value as QualityName));
-  weatherSel.addEventListener('change', () => applyWeather(weatherSel.value as WeatherName));
+  qualitySel.addEventListener('change', () => { applyQuality(qualitySel.value as QualityName); saveSettingsSoon(); });
+  weatherSel.addEventListener('change', () => { applyWeather(weatherSel.value as WeatherName); saveSettingsSoon(); });
 
   const bindRange = (id: string, valId: string, apply: (v: number) => void) => {
     const el = document.getElementById(id) as HTMLInputElement;
@@ -434,6 +434,8 @@ async function init(): Promise<void> {
     update();
   };
   let densityTimer: ReturnType<typeof setTimeout> | undefined;
+  let settingsTimer: ReturnType<typeof setTimeout> | undefined;
+  const saveSettingsSoon = () => { clearTimeout(settingsTimer); settingsTimer = setTimeout(saveSettings, 250); };
   bindRange('densityRange', 'densityVal', (v) => {
     config.treeDensity = v;
     clearTimeout(densityTimer);
@@ -450,6 +452,94 @@ async function init(): Promise<void> {
   bindRange('volumeRange', 'volumeVal', (v) => {
     audio.setVolume(v);
   });
+
+  // ---- Phase F: persisted settings + mode buttons + save/load ----
+  const SETTINGS_KEY = 'bv-forest-settings-v1';
+  const SAVE_KEY = 'bv-forest-save-v1';
+  const saveSettings = () => {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+        quality: config.quality, weather: config.weather,
+        fogDensity: config.fogDensity, windAmp: config.windAmp,
+        volume: audio.volume, dynamicResolution: config.dynamicResolution,
+        blood: combat.toggles.blood, gore: combat.toggles.gore,
+        ragdoll: combat.toggles.ragdoll, bots: combat.toggles.botsEnabled,
+      }));
+    } catch { /* storage unavailable (privacy mode) — settings just won't persist */ }
+  };
+  const loadSettings = () => {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+    } catch { return null; }
+  };
+  const saved = loadSettings();
+  if (saved) {
+    if (typeof saved.quality === 'string') { qualitySel.value = saved.quality; }
+    if (typeof saved.weather === 'string') { weatherSel.value = saved.weather; }
+    applyQuality(qualitySel.value as QualityName);
+    applyWeather(weatherSel.value as WeatherName);
+    if (typeof saved.fogDensity === 'number') { config.fogDensity = saved.fogDensity; applyWeather(config.weather); }
+    if (typeof saved.windAmp === 'number') { config.windAmp = saved.windAmp; applyWeather(config.weather); }
+    if (typeof saved.volume === 'number') audio.setVolume(saved.volume);
+    if (typeof saved.dynamicResolution === 'boolean') config.dynamicResolution = saved.dynamicResolution;
+    if (typeof saved.blood === 'boolean') combat.toggles.blood = saved.blood;
+    if (typeof saved.gore === 'boolean') combat.toggles.gore = saved.gore;
+    if (typeof saved.ragdoll === 'boolean') combat.toggles.ragdoll = saved.ragdoll;
+    if (typeof saved.bots === 'boolean') combat.toggles.botsEnabled = saved.bots;
+  }
+  const bindChk = (id: string, get: () => boolean, set: (v: boolean) => void) => {
+    const el = document.getElementById(id) as HTMLInputElement;
+    el.checked = get();
+    el.addEventListener('change', () => { set(el.checked); saveSettings(); });
+  };
+  bindChk('bloodChk', () => combat.toggles.blood, (v) => { combat.toggles.blood = v; });
+  bindChk('goreChk', () => combat.toggles.gore, (v) => { combat.toggles.gore = v; });
+  bindChk('ragdollChk', () => combat.toggles.ragdoll, (v) => { combat.toggles.ragdoll = v; });
+  bindChk('botsChk', () => combat.toggles.botsEnabled, (v) => { combat.toggles.botsEnabled = v; });
+  bindChk('dynResChk', () => config.dynamicResolution, (v) => { config.dynamicResolution = v; });
+  // sens overrides the player default sensitivity live
+  const sensEl = document.getElementById('sensRange') as HTMLInputElement;
+  const sensVal = document.getElementById('sensVal')!;
+  sensEl.addEventListener('input', () => {
+    sensVal.textContent = `${sensEl.value}%`;
+    player.sensitivityScale = parseInt(sensEl.value, 10) / 100;
+  });
+  // mode buttons stash the chosen mode; campaign engine (Phase H)
+  // reads it from sessionStorage on start.
+  const pickMode = (mode: string) => {
+    try { sessionStorage.setItem('bv-mode', mode); } catch { /* ignore */ }
+    hud.message(mode === 'freeplay' ? 'Modo libre' : mode === 'mission1' ? 'Misión 1 «Bosque»' : 'Misión 2 «Casa Segura»');
+  };
+  document.getElementById('freeplayBtn')!.addEventListener('click', () => pickMode('freeplay'));
+  document.getElementById('mission1Btn')!.addEventListener('click', () => pickMode('mission1'));
+  document.getElementById('mission2Btn')!.addEventListener('click', () => pickMode('mission2'));
+  // pause-menu save slots (localStorage): position + health + kills
+  const saveNote = document.getElementById('saveNote')!;
+  document.getElementById('saveBtn')!.addEventListener('click', () => {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        x: player.feet.x, y: player.feet.y, z: player.feet.z, yaw: player.yaw,
+        health: combat.health.value, kills: combat.kills, deaths: combat.deaths,
+        quality: config.quality, weather: config.weather,
+      }));
+      saveNote.textContent = 'guardado ✓';
+    } catch { saveNote.textContent = 'sin espacio'; }
+  });
+  document.getElementById('loadBtn')!.addEventListener('click', () => {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) { saveNote.textContent = 'sin partida'; return; }
+      const sv = JSON.parse(raw) as { x: number; y: number; z: number; yaw: number; health: number; kills: number; deaths: number };
+      player.teleport(sv.x, sv.z, (sv.yaw * 180) / Math.PI);
+      player.feet.y = sv.y;
+      combat.heal(sv.health);
+      combat.kills = sv.kills;
+      combat.deaths = sv.deaths;
+      saveNote.textContent = 'cargado ✓';
+    } catch { saveNote.textContent = 'error'; }
+  });
+  saveSettings();
 
   const seedInput = document.getElementById('seedInput') as HTMLInputElement;
   seedInput.value = String(config.seed);
