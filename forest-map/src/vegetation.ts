@@ -228,7 +228,7 @@ export class Vegetation {
     mats: THREE.Matrix4[], colors: THREE.Color[] | null,
     castShadow: boolean, name: string,
   ): THREE.InstancedMesh | null {
-    if (mats.length === 0) return null;
+    if (mats.length === 0 || !geo) return null;
     const mesh = new THREE.InstancedMesh(geo, mat, mats.length);
     for (let i = 0; i < mats.length; i++) {
       mesh.setMatrixAt(i, mats[i]);

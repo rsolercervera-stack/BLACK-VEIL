@@ -30,6 +30,24 @@ const overlay = document.getElementById('overlay')!;
 const hudEl = document.getElementById('hud')!;
 const loadingEl = document.getElementById('loading');
 
+// Visible error surface: a silent black screen is the worst failure
+// mode, so any runtime problem lands in #errbar where the player can
+// read it (and report it) instead of staring at nothing.
+function showError(message: string): void {
+  const bar = document.getElementById('errbar');
+  if (bar) {
+    bar.style.display = 'block';
+    bar.textContent = 'ERROR: ' + message + '  (recarga la página; si persiste, cópiame este texto)';
+  }
+}
+window.addEventListener('error', (ev) => showError(ev.message || 'error desconocido'));
+window.addEventListener('unhandledrejection', (ev) => showError(String((ev.reason as Error)?.message ?? ev.reason)));
+
+if (!document.createElement('canvas').getContext('webgl2')) {
+  if (loadingEl) loadingEl.textContent = 'TU NAVEGADOR NO SOPORTA WEBGL2 — prueba Chrome/Edge/Firefox recientes con aceleración por hardware activada.';
+  throw new Error('WebGL2 no disponible en este navegador');
+}
+
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -94,10 +112,15 @@ scene.add(sun.target);
 
 // post-processing (bloom on High/Ultra only)
 let composer: EffectComposer | null = null;
+let composerBroken = false;
+let composerProbed = false;
 let bloomPass: UnrealBloomPass | null = null;
 function ensureComposer(): EffectComposer {
   if (composer) return composer;
-  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { samples: 4, type: THREE.HalfFloatType });
+  // NOTE: no multisampled custom target. On some GPUs/browsers a
+  // HalfFloat+MSAA framebuffer comes up incomplete and the composer
+  // renders pure black with no error — plain HalfFloat is the safe path.
+  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType });
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.55, 0.88);
@@ -172,15 +195,23 @@ function sunDirection(): THREE.Vector3 {
 }
 
 async function init(): Promise<void> {
-  // let the loading text paint before the heavy synchronous build
-  await new Promise((r) => setTimeout(r, 40));
+  // let the loading text paint before the heavy synchronous build,
+  // and keep it updated between phases so a slow machine never looks
+  // like a frozen black screen.
+  const phase = async (text: string): Promise<void> => {
+    if (loadingEl) loadingEl.textContent = text;
+    await new Promise((r) => setTimeout(r, 30));
+  };
+  await phase('GENERANDO EL TERRENO…');
 
   terrain = new Terrain(config.seed);
   scene.add(terrain.build());
 
+  await phase('PLANTANDO EL BOSQUE…');
   vegetation = new Vegetation(terrain);
   scene.add(vegetation.group);
 
+  await phase('LEVANTANDO ESTRUCTURAS…');
   const props = buildForestProps(terrain, config.seed);
   scene.add(props.group);
 
@@ -261,7 +292,10 @@ async function init(): Promise<void> {
   });
 
   document.getElementById('playBtn')!.addEventListener('click', () => {
-    renderer.domElement.requestPointerLock();
+    const p = renderer.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => hud.message('Haz clic otra vez para capturar el ratón', 3));
+    }
   });
 
   window.addEventListener('keydown', (ev) => {
@@ -293,9 +327,23 @@ async function init(): Promise<void> {
 const clock = new THREE.Clock();
 const sunDirTmp = new THREE.Vector3();
 
+let frameErrorShown = false;
 function animate(): void {
   requestAnimationFrame(animate);
   if (!started) return;
+  try {
+    animateFrame();
+  } catch (err) {
+    composerBroken = true;
+    if (!frameErrorShown) {
+      frameErrorShown = true;
+      showError('Fallo en el bucle de render: ' + String((err as Error)?.message ?? err) + ' — el juego sigue con render directo; recarga si esto persiste.');
+    }
+    try { renderer.render(scene, camera); } catch { /* last resort: keep RAF alive */ }
+  }
+}
+
+function animateFrame(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
@@ -319,8 +367,30 @@ function animate(): void {
   hud.update(dt, p.x, p.z, player.yaw, player.yawDeg(), performance.now() / 1000);
 
   const q = QUALITIES[config.quality];
-  if (q.bloom && composer) composer.render();
-  else renderer.render(scene, camera);
+  if (q.bloom && composer && !composerBroken) {
+    try {
+      composer.render();
+      // one-time probe: an incomplete framebuffer renders black without
+      // throwing; detect it once and fall back to direct rendering.
+      if (!composerProbed) {
+        composerProbed = true;
+        const buf = composer.readBuffer;
+        const px = new Uint8Array(4);
+        renderer.readRenderTargetPixels(buf, Math.floor(buf.width / 2), Math.floor(buf.height / 2), 1, 1, px);
+        if (px[0] + px[1] + px[2] === 0) {
+          composerBroken = true;
+          console.warn('[BVForest] composer framebuffer negro detectado: se desactiva el bloom en esta sesión');
+          renderer.render(scene, camera);
+        }
+      }
+    } catch (err) {
+      composerBroken = true;
+      console.warn('[BVForest] composer fallo, fallback a render directo', err);
+      renderer.render(scene, camera);
+    }
+  } else {
+    renderer.render(scene, camera);
+  }
 }
 
 void init().then(() => animate()).catch((err) => {
