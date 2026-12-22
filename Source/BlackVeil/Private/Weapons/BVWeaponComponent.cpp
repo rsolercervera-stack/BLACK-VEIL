@@ -508,6 +508,8 @@ float UBVWeaponComponent::GetCurrentSpreadDegrees() const
 			}
 		}
 	}
+	// HOTFIX 023D: recent-fire bloom widens spread briefly after each shot.
+	Spread *= FMath::Lerp(1.0f, 2.2f, HeatBloom);
 	return FMath::Max(0.05f, Spread);
 }
 
@@ -598,6 +600,7 @@ bool UBVWeaponComponent::ExecuteFire(const FVector& Origin, const FVector& BaseD
 		{
 			CurrentWeaponActor->PlayMuzzleFlash();
 		}
+		HeatBloom = FMath::Min(1.0f, HeatBloom + 0.38f); // HOTFIX 023D
 		OnWeaponFiredNative.Broadcast(Definition->WeaponId, MuzzleLocation);
 		ApplyRecoil();
 		if (bFireDiagnosticsEnabled)
@@ -697,12 +700,7 @@ bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& 
 		HitInfo.WeaponId = CurrentDefinition->WeaponId;
 		HitInfo.SurfaceType = Surface;
 		const EBVRegionState ResultingRegionState = IBVDamageableInterface::Execute_ApplyBVHit(HitActor, HitInfo);
-		OnHitConfirmedNative.Broadcast(Hit.ImpactPoint);
-		// HOTFIX 023B: short confirmation tick so hits feel registered.
-		if (USoundBase* HitSound = ResolveSound(nullptr, TEXT("/Game/BlackVeil/Audio/S_BV_ImpactGeneral.S_BV_ImpactGeneral")))
-		{
-			UGameplayStatics::PlaySoundAtLocation(this, HitSound, Hit.ImpactPoint, FRotator::ZeroRotator, GetBVEffectsVolume(this) * 0.4f, 1.8f);
-		}
+		OnHitConfirmedNative.Broadcast(Hit.ImpactPoint); // HOTFIX 023D: HUD plays the 2D confirmation tick
 		SpawnImpactFlash(Hit, Surface);
 		if (bFireDiagnosticsEnabled)
 		{
@@ -955,6 +953,11 @@ bool UBVWeaponComponent::FireAtPoint(const FVector& TargetPoint)
 	return bFired;
 }
 
+int32 UBVWeaponComponent::GetMagazineSize() const
+{
+	return CurrentDefinition.IsValid() ? CurrentDefinition->MagazineSize : 0;
+}
+
 int32 UBVWeaponComponent::GetMagazineAmmo() const
 {
 	const FBVWeaponInstanceState* Instance = GetCurrentInstance();
@@ -1046,6 +1049,7 @@ void UBVWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	UpdateViewmodelTransform(DeltaTime);
+	HeatBloom = FMath::Max(0.0f, HeatBloom - DeltaTime * 1.6f); // HOTFIX 023D: bloom decay
 
 	if (bTriggerHeld && GetCurrentFireMode() == EBVFireMode::FullAuto && CanFireInCurrentState())
 	{

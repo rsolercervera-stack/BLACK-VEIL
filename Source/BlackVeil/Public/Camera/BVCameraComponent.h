@@ -27,6 +27,9 @@ public:
 	void SetIsAiming(bool bNewAiming) { bIsAiming = bNewAiming; }
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Camera")
+	bool IsAiming() const { return bIsAiming; } // HOTFIX 023D
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Camera")
 	void SetLeanInput(float LeanInput01); // -1 (left) .. 1 (right)
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Camera")

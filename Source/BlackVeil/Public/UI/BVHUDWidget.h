@@ -120,6 +120,13 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBorder>> HitmarkerBorders;
 
+	// HOTFIX 023D: segmented magazine bar + stance pictogram panel.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBorder>> MagazineSegments;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> StanceIconPanel;
+
 private:
 	float MessageRemainingSeconds = 0.0f;
 	float PollTimerSeconds = 0.0f;
@@ -130,6 +137,9 @@ private:
 	float FpsTextTimerSeconds = 0.0f;
 	TWeakObjectPtr<UBVWeaponComponent> BoundWeaponComponent;
 	EBVWeaponState LastShownWeaponState = EBVWeaponState::Unequipped;
+	EBVGait LastGait = EBVGait::Walk;
+	int32 LastMagazineLoaded = -1;
+	int32 LastMagazineCapacity = -1;
 
 	UTextBlock* ResolveAmmoText() const;
 	UTextBlock* ResolveWeaponNameText() const;
@@ -148,6 +158,9 @@ private:
 	void UpdateCrosshair(float SpreadDegrees);
 	void ShowHitmarker();
 	void HandleHitConfirmed(FVector Location);
+	void HandleHitConfirmedSound(FVector Location);
+	void RefreshMagazineSegments();
+	void UpdateStanceIcon();
 	void SetTextOnBlock(UTextBlock* Block, const FText& Text) const;
 	void SetBlockVisibility(UTextBlock* Block, bool bVisible) const;
 };

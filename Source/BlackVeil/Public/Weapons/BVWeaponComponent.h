@@ -97,6 +97,9 @@ public:
 	int32 GetReserveAmmo() const;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
+	int32 GetMagazineSize() const; // HOTFIX 023D: drives segmented mag bar
+
+	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
 	FName GetCurrentWeaponId() const;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
@@ -104,6 +107,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
 	FText GetCurrentDisplayName() const;
+
+	/** Recent-fire bloom (0..1) decaying after the last shot. */
+	float HeatBloom = 0.0f;
 
 	/** Spread used by the trace; drives HUD crosshair expansion. */
 	UFUNCTION(BlueprintCallable, Category = "BV|Weapon")
