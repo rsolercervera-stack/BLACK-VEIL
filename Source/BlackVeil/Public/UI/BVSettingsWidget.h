@@ -240,21 +240,38 @@ private:
 	UFUNCTION()
 	void OnPreset4Clicked();
 
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnResolutionComboChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnWindowModeComboChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnFpsLimitComboChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnHudModeComboChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnScalabilityComboChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnResolutionScaleChanged(float Value);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnSensitivityChanged(float Value);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnAimChanged(float Value);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnFovChanged(float Value);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnMasterVolumeChanged(float Value);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnEffectsVolumeChanged(float Value);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnVSyncChanged(ECheckBoxState State);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnInvertYChanged(ECheckBoxState State);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnHeadBobChanged(ECheckBoxState State);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnShakeChanged(ECheckBoxState State);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnReduceShakeChanged(ECheckBoxState State);
+	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnFpsCounterChanged(ECheckBoxState State);
 };

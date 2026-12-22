@@ -142,8 +142,8 @@ private:
 	TMap<FString, bool> PackageExistsCache;
 
 	void BuildLayoutIfNeeded();
-	void BuildInfoPanel(UCanvasPanel*& OutPanel, const TCHAR* PanelName, const FString& TitleText,
-		const FString& BodyText, UButton*& OutBackButton);
+	void BuildInfoPanel(TObjectPtr<UCanvasPanel>& OutPanel, const TCHAR* PanelName, const FString& TitleText,
+		const FString& BodyText, TObjectPtr<UButton>& OutBackButton);
 	void EnsureSettingsWidget();
 	void LoadBuildInfo();
 	FString LoadChangelogText() const;

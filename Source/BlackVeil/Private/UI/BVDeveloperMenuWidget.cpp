@@ -41,7 +41,7 @@ namespace
 		}
 	}
 
-	UBVDeveloperToolsSubsystem* GetDevTools(UUserWidget* Widget)
+	UBVDeveloperToolsSubsystem* GetDevToolsForWidget(UUserWidget* Widget) // HOTFIX 019: renamed from GetDevTools (same-named helper in BVPlayerController.cpp; unity-build ambiguity)
 	{
 		if (!Widget || !Widget->GetWorld())
 		{
@@ -181,7 +181,7 @@ void UBVDeveloperMenuWidget::BuildLayout()
 
 void UBVDeveloperMenuWidget::UpdateButtonLabels()
 {
-	UBVDeveloperToolsSubsystem* Tools = GetDevTools(this);
+	UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this);
 	auto SetButtonLabel = [](UButton* Button, const FText& Text)
 	{
 		if (!Button)
@@ -223,7 +223,7 @@ void UBVDeveloperMenuWidget::RefreshAll()
 
 	if (BodyText)
 	{
-		UBVDeveloperToolsSubsystem* Tools = GetDevTools(this);
+		UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this);
 		BodyText->SetText(Tools ? Tools->GetBodyDebugSummary() : FText::FromString(TEXT("Estado corporal: N/D (sin subsistema dev)")));
 	}
 }
@@ -246,7 +246,7 @@ void UBVDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 		if (StatsText)
 		{
 			const float FrameMs = (SmoothedFrameRate > 0.0f) ? (1000.0f / SmoothedFrameRate) : 0.0f;
-			UBVDeveloperToolsSubsystem* Tools = GetDevTools(this);
+			UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this);
 			const float Scale = Tools ? Tools->GetSimulationTimeScale() : 1.0f;
 			StatsText->SetText(FText::FromString(FString::Printf(
 				TEXT("FPS: %.1f   Frame: %.2f ms   Timescale: %.2fx\nGame Thread / Render Thread / GPU: N/D (usa Unreal Insights para mediciones reales)"),
@@ -257,7 +257,7 @@ void UBVDeveloperMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 
 void UBVDeveloperMenuWidget::HandleSpawnClicked()
 {
-	if (UBVDeveloperToolsSubsystem* Tools = GetDevTools(this))
+	if (UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this))
 	{
 		Tools->SpawnTestCharacterAtNextSpawnPoint();
 	}
@@ -266,7 +266,7 @@ void UBVDeveloperMenuWidget::HandleSpawnClicked()
 
 void UBVDeveloperMenuWidget::HandleResetCharactersClicked()
 {
-	if (UBVDeveloperToolsSubsystem* Tools = GetDevTools(this))
+	if (UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this))
 	{
 		Tools->ResetAllTestCharacters();
 	}
@@ -275,7 +275,7 @@ void UBVDeveloperMenuWidget::HandleResetCharactersClicked()
 
 void UBVDeveloperMenuWidget::HandleResetLabClicked()
 {
-	if (UBVDeveloperToolsSubsystem* Tools = GetDevTools(this))
+	if (UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this))
 	{
 		Tools->ResetLaboratory();
 	}
@@ -284,7 +284,7 @@ void UBVDeveloperMenuWidget::HandleResetLabClicked()
 
 void UBVDeveloperMenuWidget::HandleResetPlayerBodyClicked()
 {
-	if (UBVDeveloperToolsSubsystem* Tools = GetDevTools(this))
+	if (UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this))
 	{
 		Tools->ResetPlayerBody();
 	}
@@ -293,7 +293,7 @@ void UBVDeveloperMenuWidget::HandleResetPlayerBodyClicked()
 
 void UBVDeveloperMenuWidget::HandleSlowMotionClicked()
 {
-	UBVDeveloperToolsSubsystem* Tools = GetDevTools(this);
+	UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this);
 	if (!Tools)
 	{
 		return;
@@ -315,7 +315,7 @@ void UBVDeveloperMenuWidget::HandleSlowMotionClicked()
 
 void UBVDeveloperMenuWidget::HandleFreeCameraClicked()
 {
-	if (UBVDeveloperToolsSubsystem* Tools = GetDevTools(this))
+	if (UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this))
 	{
 		Tools->ToggleFreeCamera();
 	}
@@ -332,7 +332,7 @@ void UBVDeveloperMenuWidget::HandleCloseClicked()
 
 void UBVDeveloperMenuWidget::HandleResetTargetsClicked()
 {
-	if (UBVDeveloperToolsSubsystem* Tools = GetDevTools(this))
+	if (UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this))
 	{
 		Tools->ResetAllTargets();
 	}
@@ -341,7 +341,7 @@ void UBVDeveloperMenuWidget::HandleResetTargetsClicked()
 
 void UBVDeveloperMenuWidget::HandleFireDiagnosticsClicked()
 {
-	if (UBVDeveloperToolsSubsystem* Tools = GetDevTools(this))
+	if (UBVDeveloperToolsSubsystem* Tools = GetDevToolsForWidget(this))
 	{
 		Tools->SetFireDiagnosticsEnabled(!Tools->IsFireDiagnosticsEnabled());
 	}

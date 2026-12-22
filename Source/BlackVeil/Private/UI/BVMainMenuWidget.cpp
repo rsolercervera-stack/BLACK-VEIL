@@ -22,7 +22,11 @@
 #include "Serialization/JsonReader.h"
 #include "UObject/Package.h"
 
-namespace
+// HOTFIX 019: named namespace instead of an anonymous one. UBT unity
+// builds merge several .cpp files into one translation unit, where
+// identical anonymous-namespace names from different files collide
+// (C2374). Uses outside this block are qualified with BVMainMenuWidgetPrivate::.
+namespace BVMainMenuWidgetPrivate
 {
 	const FLinearColor BvOffWhite(0.92f, 0.90f, 0.84f, 1.0f);
 	const FLinearColor BvGreen(0.55f, 0.74f, 0.54f, 1.0f);
@@ -114,7 +118,7 @@ void UBVMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	if (TitleAccentBar && GetWorld())
 	{
 		const float Pulse = 0.62f + 0.30f * FMath::Sin(GetWorld()->GetTimeSeconds() * 1.6f);
-		TitleAccentBar->SetBrushColor(FLinearColor(BvGreen.R, BvGreen.G, BvGreen.B, Pulse));
+		TitleAccentBar->SetBrushColor(FLinearColor(BVMainMenuWidgetPrivate::BvGreen.R, BVMainMenuWidgetPrivate::BvGreen.G, BVMainMenuWidgetPrivate::BvGreen.B, Pulse));
 	}
 }
 
@@ -178,35 +182,35 @@ void UBVMainMenuWidget::NotifyMainMenuOpened()
 	SetScreen(EBVMenuScreen::Main);
 }
 
-void UBVMainMenuWidget::BuildInfoPanel(UCanvasPanel*& OutPanel, const TCHAR* PanelName, const FString& TitleText,
-	const FString& BodyText, UButton*& OutBackButton)
+void UBVMainMenuWidget::BuildInfoPanel(TObjectPtr<UCanvasPanel>& OutPanel, const TCHAR* PanelName, const FString& TitleText,
+	const FString& BodyText, TObjectPtr<UButton>& OutBackButton) // HOTFIX 019: callers pass TObjectPtr members
 {
 	UCanvasPanel* RootCanvas = Cast<UCanvasPanel>(WidgetTree->RootWidget);
 
 	OutPanel = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(PanelName));
 	RootCanvas->AddChildToCanvas(OutPanel);
-	ConfigureCentered(OutPanel, 640.0f, 440.0f);
+	BVMainMenuWidgetPrivate::ConfigureCentered(OutPanel, 640.0f, 440.0f);
 	OutPanel->SetVisibility(ESlateVisibility::Collapsed);
 
 	UBorder* PanelBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(FString(PanelName) + TEXT("Border")));
 	OutPanel->AddChildToCanvas(PanelBorder);
-	PanelBorder->SetBrushColor(BvPanelColor);
+	PanelBorder->SetBrushColor(BVMainMenuWidgetPrivate::BvPanelColor);
 	PanelBorder->SetPadding(FMargin(0.0f));
-	ConfigureFull(PanelBorder);
+	BVMainMenuWidgetPrivate::ConfigureFull(PanelBorder);
 
 	UTextBlock* Title = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(FString(PanelName) + TEXT("Title")));
 	OutPanel->AddChildToCanvas(Title);
-	Title->SetColorAndOpacity(FSlateColor(BvOffWhite));
+	Title->SetColorAndOpacity(FSlateColor(BVMainMenuWidgetPrivate::BvOffWhite));
 	FSlateFontInfo TitleFont = Title->GetFont();
 	TitleFont.Size = 24;
 	Title->SetFont(TitleFont);
 	Title->SetText(FText::FromString(TitleText));
 	Title->SetVisibility(ESlateVisibility::HitTestInvisible);
-	ConfigureTopLeft(Title, 28.0f, 20.0f, 560.0f, 34.0f);
+	BVMainMenuWidgetPrivate::ConfigureTopLeft(Title, 28.0f, 20.0f, 560.0f, 34.0f);
 
 	UScrollBox* ScrollBox = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), FName(FString(PanelName) + TEXT("Scroll")));
 	OutPanel->AddChildToCanvas(ScrollBox);
-	ConfigureTopLeft(ScrollBox, 28.0f, 66.0f, 584.0f, 292.0f);
+	BVMainMenuWidgetPrivate::ConfigureTopLeft(ScrollBox, 28.0f, 66.0f, 584.0f, 292.0f);
 
 	USizeBox* SizeBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), FName(FString(PanelName) + TEXT("Size")));
 	SizeBox->SetWidthOverride(560.0f);
@@ -215,7 +219,7 @@ void UBVMainMenuWidget::BuildInfoPanel(UCanvasPanel*& OutPanel, const TCHAR* Pan
 	UTextBlock* Body = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(FString(PanelName) + TEXT("Body")));
 	SizeBox->AddChild(Body);
 	Body->SetAutoWrapText(true);
-	Body->SetColorAndOpacity(FSlateColor(BvOffWhite));
+	Body->SetColorAndOpacity(FSlateColor(BVMainMenuWidgetPrivate::BvOffWhite));
 	FSlateFontInfo BodyFont = Body->GetFont();
 	BodyFont.Size = 15;
 	Body->SetFont(BodyFont);
@@ -227,14 +231,14 @@ void UBVMainMenuWidget::BuildInfoPanel(UCanvasPanel*& OutPanel, const TCHAR* Pan
 
 	OutBackButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), FName(FString(PanelName) + TEXT("Back")));
 	OutPanel->AddChildToCanvas(OutBackButton);
-	StyleMenuButton(OutBackButton, BvButtonNormal, BvButtonHovered, BvButtonPressed);
-	OutBackButton->SetIsFocusable(true);
-	ConfigureTopLeft(OutBackButton, 502.0f, 382.0f, 110.0f, 36.0f);
+	BVMainMenuWidgetPrivate::StyleMenuButton(OutBackButton, BVMainMenuWidgetPrivate::BvButtonNormal, BVMainMenuWidgetPrivate::BvButtonHovered, BVMainMenuWidgetPrivate::BvButtonPressed);
+	OutBackButton->IsFocusable = true; // HOTFIX 019: no SetIsFocusable on UButton in 5.4.4
+	BVMainMenuWidgetPrivate::ConfigureTopLeft(OutBackButton, 502.0f, 382.0f, 110.0f, 36.0f);
 
 	UTextBlock* BackLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(FString(PanelName) + TEXT("BackLabel")));
 	OutBackButton->AddChild(BackLabel);
 	BackLabel->SetJustification(ETextJustify::Center);
-	BackLabel->SetColorAndOpacity(FSlateColor(BvOffWhite));
+	BackLabel->SetColorAndOpacity(FSlateColor(BVMainMenuWidgetPrivate::BvOffWhite));
 	FSlateFontInfo BackFont = BackLabel->GetFont();
 	BackFont.Size = 15;
 	BackLabel->SetFont(BackFont);
@@ -256,7 +260,7 @@ namespace
 		Label->SetFont(Font);
 		Label->SetText(FText::FromString(Text));
 		Label->SetVisibility(ESlateVisibility::HitTestInvisible);
-		ConfigureTopLeft(Label, X, Y, Width, Height);
+		BVMainMenuWidgetPrivate::ConfigureTopLeft(Label, X, Y, Width, Height);
 		return Label;
 	}
 
@@ -265,20 +269,20 @@ namespace
 	{
 		UButton* Button = Tree->ConstructWidget<UButton>(UButton::StaticClass(), FName(Name));
 		Parent->AddChildToCanvas(Button);
-		StyleMenuButton(Button, Normal, BvButtonHovered, BvButtonPressed);
-		Button->SetIsFocusable(true);
+		BVMainMenuWidgetPrivate::StyleMenuButton(Button, Normal, BVMainMenuWidgetPrivate::BvButtonHovered, BVMainMenuWidgetPrivate::BvButtonPressed);
+		Button->IsFocusable = true; // HOTFIX 019: no SetIsFocusable on UButton in 5.4.4
 
 		OutLabel = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(FString(Name) + TEXT("_Label")));
 		Button->AddChild(OutLabel);
 		OutLabel->SetJustification(ETextJustify::Center);
-		OutLabel->SetColorAndOpacity(FSlateColor(BvOffWhite));
+		OutLabel->SetColorAndOpacity(FSlateColor(BVMainMenuWidgetPrivate::BvOffWhite));
 		FSlateFontInfo Font = OutLabel->GetFont();
 		Font.Size = 17;
 		OutLabel->SetFont(Font);
 		OutLabel->SetText(FText::FromString(Text));
 		OutLabel->SetVisibility(ESlateVisibility::HitTestInvisible);
 
-		ConfigureTopLeft(Button, X, Y, Width, Height);
+		BVMainMenuWidgetPrivate::ConfigureTopLeft(Button, X, Y, Width, Height);
 		return Button;
 	}
 }
@@ -301,34 +305,35 @@ void UBVMainMenuWidget::BuildLayoutIfNeeded()
 	RootCanvas->AddChildToCanvas(Background);
 	Background->SetBrushColor(FLinearColor(0.012f, 0.014f, 0.016f, 0.84f));
 	Background->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	ConfigureFull(Background);
+	BVMainMenuWidgetPrivate::ConfigureFull(Background);
 
 	// Subtle right-side monogram over the live scene behind the menu.
 	UTextBlock* Monogram = MakeMenuLabel(WidgetTree, RootCanvas, TEXT("BVMonogram"), TEXT("BV"), 210, FLinearColor(0.92f, 0.90f, 0.84f, 0.07f),
 		0.0f, 0.0f, 440.0f, 240.0f, ETextJustify::Right);
 	if (Monogram && Monogram->Slot)
 	{
-		if (UCanvasPanelSlot* Slot = Cast<UCanvasPanelSlot>(Monogram->Slot))
+		// HOTFIX 019: CanvasSlot (a local named Slot shadows UWidget::Slot, C4458).
+		if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Monogram->Slot))
 		{
-			Slot->SetAnchors(FAnchors(1.0f, 0.5f, 1.0f, 0.5f));
-			Slot->SetAlignment(FVector2D(1.0f, 0.5f));
-			Slot->SetPosition(FVector2D(-48.0f, 0.0f));
+			CanvasSlot->SetAnchors(FAnchors(1.0f, 0.5f, 1.0f, 0.5f));
+			CanvasSlot->SetAlignment(FVector2D(1.0f, 0.5f));
+			CanvasSlot->SetPosition(FVector2D(-48.0f, 0.0f));
 		}
 	}
 
 	MainPanel = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(TEXT("BVMainPanel")));
 	RootCanvas->AddChildToCanvas(MainPanel);
-	ConfigureSlot(MainPanel, FAnchors(0.0f, 0.5f, 0.0f, 0.5f), FVector2D(0.0f, 0.5f), FVector2D(56.0f, 0.0f), FVector2D(430.0f, 660.0f));
+	BVMainMenuWidgetPrivate::ConfigureSlot(MainPanel, FAnchors(0.0f, 0.5f, 0.0f, 0.5f), FVector2D(0.0f, 0.5f), FVector2D(56.0f, 0.0f), FVector2D(430.0f, 660.0f));
 
 	TitleAccentBar = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(TEXT("BVTitleBar")));
 	MainPanel->AddChildToCanvas(TitleAccentBar);
-	TitleAccentBar->SetBrushColor(FLinearColor(BvGreen.R, BvGreen.G, BvGreen.B, 0.85f));
+	TitleAccentBar->SetBrushColor(FLinearColor(BVMainMenuWidgetPrivate::BvGreen.R, BVMainMenuWidgetPrivate::BvGreen.G, BVMainMenuWidgetPrivate::BvGreen.B, 0.85f));
 	TitleAccentBar->SetVisibility(ESlateVisibility::HitTestInvisible);
-	ConfigureTopLeft(TitleAccentBar, 2.0f, 6.0f, 64.0f, 4.0f);
+	BVMainMenuWidgetPrivate::ConfigureTopLeft(TitleAccentBar, 2.0f, 6.0f, 64.0f, 4.0f);
 
-	MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVTitle"), BVBuildInfo::ProductName, 54, BvOffWhite, 0.0f, 16.0f, 430.0f, 62.0f);
-	MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVSubtitle"), TEXT("DEVELOPMENT BETA"), 16, BvGreen, 2.0f, 84.0f, 430.0f, 24.0f);
-	IncompleteText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVIncomplete"), TEXT("BUILD INCOMPLETA - SOLO LABORATORIO"), 14, BvAmber, 2.0f, 110.0f, 430.0f, 22.0f);
+	MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVTitle"), BVBuildInfo::ProductName, 54, BVMainMenuWidgetPrivate::BvOffWhite, 0.0f, 16.0f, 430.0f, 62.0f);
+	MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVSubtitle"), TEXT("DEVELOPMENT BETA"), 16, BVMainMenuWidgetPrivate::BvGreen, 2.0f, 84.0f, 430.0f, 24.0f);
+	IncompleteText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVIncomplete"), TEXT("BUILD INCOMPLETA - SOLO LABORATORIO"), 14, BVMainMenuWidgetPrivate::BvAmber, 2.0f, 110.0f, 430.0f, 22.0f);
 	IncompleteText->SetVisibility(ESlateVisibility::Collapsed);
 
 	UTextBlock* DummyLabel = nullptr;
@@ -337,42 +342,42 @@ void UBVMainMenuWidget::BuildLayoutIfNeeded()
 	const float ButtonStep = 50.0f;
 	const float ButtonW = 380.0f;
 
-	PlayButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVPlayButton"), TEXT("JUGAR"), 0.0f, ButtonY, ButtonW, ButtonH, BvPlayNormal, DummyLabel);
+	PlayButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVPlayButton"), TEXT("JUGAR"), 0.0f, ButtonY, ButtonW, ButtonH, BVMainMenuWidgetPrivate::BvPlayNormal, DummyLabel);
 	PlayButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandlePlayClicked);
 	ButtonY += ButtonStep;
 
-	TrainingButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVTrainingButton"), TEXT("CAMPO DE ENTRENAMIENTO"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	TrainingButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVTrainingButton"), TEXT("CAMPO DE ENTRENAMIENTO"), 0.0f, ButtonY, ButtonW, ButtonH, BVMainMenuWidgetPrivate::BvButtonNormal, DummyLabel);
 	TrainingButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleTrainingClicked);
 	ButtonY += ButtonStep;
 
-	LabButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVLabButton"), TEXT("LABORATORIO DE FISICAS"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	LabButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVLabButton"), TEXT("LABORATORIO DE FISICAS"), 0.0f, ButtonY, ButtonW, ButtonH, BVMainMenuWidgetPrivate::BvButtonNormal, DummyLabel);
 	LabButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleLabClicked);
 	ButtonY += ButtonStep;
 
-	CampaignButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVCampaignButton"), TEXT("CAMPANA"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	CampaignButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVCampaignButton"), TEXT("CAMPANA"), 0.0f, ButtonY, ButtonW, ButtonH, BVMainMenuWidgetPrivate::BvButtonNormal, DummyLabel);
 	CampaignButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleCampaignClicked);
 	ButtonY += ButtonStep;
 
-	SettingsButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVSettingsButton"), TEXT("CONFIGURACION"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	SettingsButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVSettingsButton"), TEXT("CONFIGURACION"), 0.0f, ButtonY, ButtonW, ButtonH, BVMainMenuWidgetPrivate::BvButtonNormal, DummyLabel);
 	SettingsButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleSettingsClicked);
 	ButtonY += ButtonStep;
 
-	NewsButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVNewsButton"), TEXT("NOVEDADES"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	NewsButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVNewsButton"), TEXT("NOVEDADES"), 0.0f, ButtonY, ButtonW, ButtonH, BVMainMenuWidgetPrivate::BvButtonNormal, DummyLabel);
 	NewsButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleNewsClicked);
 	ButtonY += ButtonStep;
 
-	CreditsButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVCreditsButton"), TEXT("CREDITOS"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	CreditsButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVCreditsButton"), TEXT("CREDITOS"), 0.0f, ButtonY, ButtonW, ButtonH, BVMainMenuWidgetPrivate::BvButtonNormal, DummyLabel);
 	CreditsButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleCreditsClicked);
 	ButtonY += ButtonStep;
 
-	ExitButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVExitButton"), TEXT("SALIR"), 0.0f, ButtonY, ButtonW, ButtonH, BvButtonNormal, DummyLabel);
+	ExitButton = MakeMenuButton(WidgetTree, MainPanel, TEXT("BVExitButton"), TEXT("SALIR"), 0.0f, ButtonY, ButtonW, ButtonH, BVMainMenuWidgetPrivate::BvButtonNormal, DummyLabel);
 	ExitButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleExitClicked);
 	ButtonY += ButtonStep;
 
-	StatusText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVStatusText"), TEXT(""), 14, BvAmber, 2.0f, ButtonY + 2.0f, 420.0f, 40.0f);
+	StatusText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVStatusText"), TEXT(""), 14, BVMainMenuWidgetPrivate::BvAmber, 2.0f, ButtonY + 2.0f, 420.0f, 40.0f);
 	StatusText->SetAutoWrapText(true);
-	VersionText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVVersionText"), TEXT(""), 13, BvGrey, 2.0f, ButtonY + 44.0f, 420.0f, 20.0f);
-	ProfileText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVProfileText"), TEXT(""), 13, BvGrey, 2.0f, ButtonY + 64.0f, 420.0f, 20.0f);
+	VersionText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVVersionText"), TEXT(""), 13, BVMainMenuWidgetPrivate::BvGrey, 2.0f, ButtonY + 44.0f, 420.0f, 20.0f);
+	ProfileText = MakeMenuLabel(WidgetTree, MainPanel, TEXT("BVProfileText"), TEXT(""), 13, BVMainMenuWidgetPrivate::BvGrey, 2.0f, ButtonY + 64.0f, 420.0f, 20.0f);
 
 	BuildInfoPanel(CampaignPanel, TEXT("BVCampaignPanel"), TEXT("CAMPANA"),
 		TEXT("OPERACION MEDIANOCHE\nPROXIMAMENTE\n\nLa campana todavia no esta disponible en esta beta de desarrollo. Los mapas jugables actuales son el laboratorio de fisicas y, cuando esta incluido en la build, el campo de entrenamiento."),
@@ -390,21 +395,21 @@ void UBVMainMenuWidget::BuildLayoutIfNeeded()
 	// ---- Exit confirmation ----
 	ConfirmPanel = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(TEXT("BVConfirmPanelRoot")));
 	RootCanvas->AddChildToCanvas(ConfirmPanel);
-	ConfigureCentered(ConfirmPanel, 560.0f, 220.0f);
+	BVMainMenuWidgetPrivate::ConfigureCentered(ConfirmPanel, 560.0f, 220.0f);
 	ConfirmPanel->SetVisibility(ESlateVisibility::Collapsed);
 
 	UBorder* ConfirmBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(TEXT("BVConfirmBorder")));
 	ConfirmPanel->AddChildToCanvas(ConfirmBorder);
-	ConfirmBorder->SetBrushColor(BvPanelColor);
+	ConfirmBorder->SetBrushColor(BVMainMenuWidgetPrivate::BvPanelColor);
 	ConfirmBorder->SetPadding(FMargin(0.0f));
-	ConfigureFull(ConfirmBorder);
+	BVMainMenuWidgetPrivate::ConfigureFull(ConfirmBorder);
 
-	MakeMenuLabel(WidgetTree, ConfirmPanel, TEXT("BVConfirmTitle"), TEXT("SALIR"), 22, BvOffWhite, 28.0f, 20.0f, 500.0f, 32.0f);
-	MakeMenuLabel(WidgetTree, ConfirmPanel, TEXT("BVConfirmBody"), TEXT("Seguro que quieres salir al escritorio?"), 16, BvOffWhite, 28.0f, 62.0f, 500.0f, 28.0f);
+	MakeMenuLabel(WidgetTree, ConfirmPanel, TEXT("BVConfirmTitle"), TEXT("SALIR"), 22, BVMainMenuWidgetPrivate::BvOffWhite, 28.0f, 20.0f, 500.0f, 32.0f);
+	MakeMenuLabel(WidgetTree, ConfirmPanel, TEXT("BVConfirmBody"), TEXT("Seguro que quieres salir al escritorio?"), 16, BVMainMenuWidgetPrivate::BvOffWhite, 28.0f, 62.0f, 500.0f, 28.0f);
 
-	ConfirmNoButton = MakeMenuButton(WidgetTree, ConfirmPanel, TEXT("BVConfirmNo"), TEXT("NO"), 250.0f, 150.0f, 130.0f, 40.0f, BvButtonNormal, DummyLabel);
+	ConfirmNoButton = MakeMenuButton(WidgetTree, ConfirmPanel, TEXT("BVConfirmNo"), TEXT("NO"), 250.0f, 150.0f, 130.0f, 40.0f, BVMainMenuWidgetPrivate::BvButtonNormal, DummyLabel);
 	ConfirmNoButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleConfirmNoClicked);
-	ConfirmYesButton = MakeMenuButton(WidgetTree, ConfirmPanel, TEXT("BVConfirmYes"), TEXT("SI"), 394.0f, 150.0f, 130.0f, 40.0f, BvButtonNormal, DummyLabel);
+	ConfirmYesButton = MakeMenuButton(WidgetTree, ConfirmPanel, TEXT("BVConfirmYes"), TEXT("SI"), 394.0f, 150.0f, 130.0f, 40.0f, BVMainMenuWidgetPrivate::BvButtonNormal, DummyLabel);
 	ConfirmYesButton->OnClicked.AddDynamic(this, &UBVMainMenuWidget::HandleConfirmYesClicked);
 }
 
@@ -421,7 +426,7 @@ void UBVMainMenuWidget::EnsureSettingsWidget()
 	}
 	SettingsWidget = WidgetTree->ConstructWidget<UBVSettingsWidget>(UBVSettingsWidget::StaticClass(), FName(TEXT("BVMenuSettings")));
 	RootCanvas->AddChildToCanvas(SettingsWidget);
-	ConfigureFull(SettingsWidget);
+	BVMainMenuWidgetPrivate::ConfigureFull(SettingsWidget);
 	SettingsWidget->SetVisibility(ESlateVisibility::Collapsed);
 	SettingsWidget->OnPanelClosed.AddUObject(this, &UBVMainMenuWidget::HandleSettingsClosed);
 }
@@ -435,7 +440,7 @@ void UBVMainMenuWidget::LoadBuildInfo()
 		return;
 	}
 
-	TSharedRef<FJsonObject> Root;
+	TSharedPtr<FJsonObject> Root; // HOTFIX 019: Deserialize takes TSharedPtr<FJsonObject>& (TSharedRef has no IsValid())
 	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Contents);
 	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
 	{
@@ -483,7 +488,7 @@ FString UBVMainMenuWidget::LoadChangelogText() const
 	{
 		return Contents;
 	}
-	return TEXT("NOVEDADES DE LA BETA\n\nIMPLEMENTADO\n- Menu principal, pausa y configuracionfuncionales.\n- Laboratorio de fisicas jugable.\n\nEN DESARROLLO\n- Campana "Operacion Medianoche" (proximamente).\n- Campo de entrenamiento segun la build.\n\nConsulta CHANGELOG_BETA.txt junto al ejecutable para el detalle de esta build.");
+	return TEXT("NOVEDADES DE LA BETA\n\nIMPLEMENTADO\n- Menu principal, pausa y configuracionfuncionales.\n- Laboratorio de fisicas jugable.\n\nEN DESARROLLO\n- Campana \"Operacion Medianoche\" (proximamente).\n- Campo de entrenamiento segun la build.\n\nConsulta CHANGELOG_BETA.txt junto al ejecutable para el detalle de esta build.");
 }
 
 bool UBVMainMenuWidget::IsPackageAvailable(const FString& PackagePath)
@@ -515,14 +520,14 @@ void UBVMainMenuWidget::RefreshAvailabilityTexts()
 	{
 		if (UTextBlock* Label = Cast<UTextBlock>(TrainingButton->GetChildAt(0)))
 		{
-			Label->SetColorAndOpacity(FSlateColor(IsTrainingIncluded() ? BvOffWhite : BvDarkGrey));
+			Label->SetColorAndOpacity(FSlateColor(IsTrainingIncluded() ? BVMainMenuWidgetPrivate::BvOffWhite : BVMainMenuWidgetPrivate::BvDarkGrey));
 		}
 	}
 	if (LabButton)
 	{
 		if (UTextBlock* Label = Cast<UTextBlock>(LabButton->GetChildAt(0)))
 		{
-			Label->SetColorAndOpacity(FSlateColor(IsLabIncluded() ? BvOffWhite : BvDarkGrey));
+			Label->SetColorAndOpacity(FSlateColor(IsLabIncluded() ? BVMainMenuWidgetPrivate::BvOffWhite : BVMainMenuWidgetPrivate::BvDarkGrey));
 		}
 	}
 }
@@ -711,11 +716,11 @@ void UBVMainMenuWidget::SetButtonHighlighted(UButton* Button, bool bHighlighted)
 	const bool bIsPlay = (Button == PlayButton);
 	if (bHighlighted)
 	{
-		StyleMenuButton(Button, BvButtonHighlighted, BvButtonHighlighted, BvButtonPressed);
+		BVMainMenuWidgetPrivate::StyleMenuButton(Button, BVMainMenuWidgetPrivate::BvButtonHighlighted, BVMainMenuWidgetPrivate::BvButtonHighlighted, BVMainMenuWidgetPrivate::BvButtonPressed);
 	}
 	else
 	{
-		StyleMenuButton(Button, bIsPlay ? BvPlayNormal : BvButtonNormal, BvButtonHovered, BvButtonPressed);
+		BVMainMenuWidgetPrivate::StyleMenuButton(Button, bIsPlay ? BVMainMenuWidgetPrivate::BvPlayNormal : BVMainMenuWidgetPrivate::BvButtonNormal, BVMainMenuWidgetPrivate::BvButtonHovered, BVMainMenuWidgetPrivate::BvButtonPressed);
 	}
 }
 

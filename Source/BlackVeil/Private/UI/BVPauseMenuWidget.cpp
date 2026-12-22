@@ -13,7 +13,11 @@
 #include "InputCoreTypes.h" // HOTFIX 016: UE 5.4.4 public header (InputCore/Types.h does not exist)
 #include "Styling/SlateBrush.h"
 
-namespace
+// HOTFIX 019: named namespace instead of an anonymous one. UBT unity
+// builds merge several .cpp files into one translation unit, where
+// identical anonymous-namespace names from different files collide
+// (C2374). Uses outside this block are qualified with BVPauseMenuWidgetPrivate::.
+namespace BVPauseMenuWidgetPrivate
 {
 	const FLinearColor BvOffWhite(0.92f, 0.90f, 0.84f, 1.0f);
 	const FLinearColor BvGreen(0.55f, 0.74f, 0.54f, 1.0f);
@@ -99,7 +103,7 @@ namespace
 		UButton* Button = Tree->ConstructWidget<UButton>(UButton::StaticClass(), FName(Name));
 		Parent->AddChildToCanvas(Button);
 		StylePauseButton(Button, Normal, BvButtonHovered, BvButtonPressed);
-		Button->SetIsFocusable(true);
+		Button->IsFocusable = true; // HOTFIX 019: no SetIsFocusable on UButton in 5.4.4
 
 		UTextBlock* Label = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(FString(Name) + TEXT("_Label")));
 		Button->AddChild(Label);
@@ -201,60 +205,60 @@ void UBVPauseMenuWidget::BuildLayoutIfNeeded()
 	RootCanvas->AddChildToCanvas(Background);
 	Background->SetBrushColor(FLinearColor(0.012f, 0.014f, 0.016f, 0.80f));
 	Background->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	ConfigureFull(Background);
+	BVPauseMenuWidgetPrivate::ConfigureFull(Background);
 
 	MainPanel = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(TEXT("BVPauseMainPanel")));
 	RootCanvas->AddChildToCanvas(MainPanel);
-	ConfigureCentered(MainPanel, 460.0f, 500.0f);
+	BVPauseMenuWidgetPrivate::ConfigureCentered(MainPanel, 460.0f, 500.0f);
 
 	UBorder* PanelBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(TEXT("BVPausePanelBorder")));
 	MainPanel->AddChildToCanvas(PanelBorder);
-	PanelBorder->SetBrushColor(BvPanelColor);
+	PanelBorder->SetBrushColor(BVPauseMenuWidgetPrivate::BvPanelColor);
 	PanelBorder->SetPadding(FMargin(0.0f));
-	ConfigureFull(PanelBorder);
+	BVPauseMenuWidgetPrivate::ConfigureFull(PanelBorder);
 
-	MakePauseLabel(WidgetTree, MainPanel, TEXT("BVPauseTitle"), TEXT("PAUSA"), 34, BvOffWhite, 30.0f, 24.0f, 400.0f, 42.0f);
-	MakePauseLabel(WidgetTree, MainPanel, TEXT("BVPauseSubtitle"),
+	BVPauseMenuWidgetPrivate::MakePauseLabel(WidgetTree, MainPanel, TEXT("BVPauseTitle"), TEXT("PAUSA"), 34, BVPauseMenuWidgetPrivate::BvOffWhite, 30.0f, 24.0f, 400.0f, 42.0f);
+	BVPauseMenuWidgetPrivate::MakePauseLabel(WidgetTree, MainPanel, TEXT("BVPauseSubtitle"),
 		FString::Printf(TEXT("%s - DEVELOPMENT BETA - v%s"), BVBuildInfo::ProductName, BVBuildInfo::Version),
-		12, BvGreen, 30.0f, 68.0f, 400.0f, 20.0f);
+		12, BVPauseMenuWidgetPrivate::BvGreen, 30.0f, 68.0f, 400.0f, 20.0f);
 
 	float ButtonY = 116.0f;
 	const float ButtonStep = 56.0f;
-	ResumeButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseResume"), TEXT("CONTINUAR"), 40.0f, ButtonY, 380.0f, 44.0f, BvResumeNormal);
+	ResumeButton = BVPauseMenuWidgetPrivate::MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseResume"), TEXT("CONTINUAR"), 40.0f, ButtonY, 380.0f, 44.0f, BVPauseMenuWidgetPrivate::BvResumeNormal);
 	ResumeButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleResumeClicked);
 	ButtonY += ButtonStep;
-	RestartButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseRestart"), TEXT("REINICIAR PRUEBA"), 40.0f, ButtonY, 380.0f, 44.0f, BvButtonNormal);
+	RestartButton = BVPauseMenuWidgetPrivate::MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseRestart"), TEXT("REINICIAR PRUEBA"), 40.0f, ButtonY, 380.0f, 44.0f, BVPauseMenuWidgetPrivate::BvButtonNormal);
 	RestartButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleRestartClicked);
 	ButtonY += ButtonStep;
-	SettingsButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseSettings"), TEXT("CONFIGURACION"), 40.0f, ButtonY, 380.0f, 44.0f, BvButtonNormal);
+	SettingsButton = BVPauseMenuWidgetPrivate::MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseSettings"), TEXT("CONFIGURACION"), 40.0f, ButtonY, 380.0f, 44.0f, BVPauseMenuWidgetPrivate::BvButtonNormal);
 	SettingsButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleSettingsClicked);
 	ButtonY += ButtonStep;
-	ReturnMenuButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseReturn"), TEXT("VOLVER AL MENU PRINCIPAL"), 40.0f, ButtonY, 380.0f, 44.0f, BvButtonNormal);
+	ReturnMenuButton = BVPauseMenuWidgetPrivate::MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseReturn"), TEXT("VOLVER AL MENU PRINCIPAL"), 40.0f, ButtonY, 380.0f, 44.0f, BVPauseMenuWidgetPrivate::BvButtonNormal);
 	ReturnMenuButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleReturnMenuClicked);
 	ButtonY += ButtonStep;
-	QuitButton = MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseQuit"), TEXT("SALIR AL ESCRITORIO"), 40.0f, ButtonY, 380.0f, 44.0f, BvButtonNormal);
+	QuitButton = BVPauseMenuWidgetPrivate::MakePauseButton(WidgetTree, MainPanel, TEXT("BVPauseQuit"), TEXT("SALIR AL ESCRITORIO"), 40.0f, ButtonY, 380.0f, 44.0f, BVPauseMenuWidgetPrivate::BvButtonNormal);
 	QuitButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleQuitClicked);
 
-	MakePauseLabel(WidgetTree, MainPanel, TEXT("BVPauseHint"), TEXT("ESC - continuar"), 12, BvGrey, 30.0f, 452.0f, 400.0f, 20.0f);
+	BVPauseMenuWidgetPrivate::MakePauseLabel(WidgetTree, MainPanel, TEXT("BVPauseHint"), TEXT("ESC - continuar"), 12, BVPauseMenuWidgetPrivate::BvGrey, 30.0f, 452.0f, 400.0f, 20.0f);
 
 	// ---- Confirmation ----
 	ConfirmPanel = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), FName(TEXT("BVPauseConfirmRoot")));
 	RootCanvas->AddChildToCanvas(ConfirmPanel);
-	ConfigureCentered(ConfirmPanel, 540.0f, 210.0f);
+	BVPauseMenuWidgetPrivate::ConfigureCentered(ConfirmPanel, 540.0f, 210.0f);
 	ConfirmPanel->SetVisibility(ESlateVisibility::Collapsed);
 
 	UBorder* ConfirmBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(TEXT("BVPauseConfirmBorder")));
 	ConfirmPanel->AddChildToCanvas(ConfirmBorder);
-	ConfirmBorder->SetBrushColor(BvPanelColor);
+	ConfirmBorder->SetBrushColor(BVPauseMenuWidgetPrivate::BvPanelColor);
 	ConfirmBorder->SetPadding(FMargin(0.0f));
-	ConfigureFull(ConfirmBorder);
+	BVPauseMenuWidgetPrivate::ConfigureFull(ConfirmBorder);
 
-	ConfirmBodyText = MakePauseLabel(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmBody"), TEXT("Confirmar?"), 16, BvOffWhite, 28.0f, 34.0f, 484.0f, 60.0f);
+	ConfirmBodyText = BVPauseMenuWidgetPrivate::MakePauseLabel(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmBody"), TEXT("Confirmar?"), 16, BVPauseMenuWidgetPrivate::BvOffWhite, 28.0f, 34.0f, 484.0f, 60.0f);
 	ConfirmBodyText->SetAutoWrapText(true);
 
-	ConfirmNoButton = MakePauseButton(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmNo"), TEXT("NO"), 150.0f, 140.0f, 110.0f, 38.0f, BvButtonNormal);
+	ConfirmNoButton = BVPauseMenuWidgetPrivate::MakePauseButton(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmNo"), TEXT("NO"), 150.0f, 140.0f, 110.0f, 38.0f, BVPauseMenuWidgetPrivate::BvButtonNormal);
 	ConfirmNoButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleConfirmNoClicked);
-	ConfirmYesButton = MakePauseButton(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmYes"), TEXT("SI"), 274.0f, 140.0f, 110.0f, 38.0f, BvButtonNormal);
+	ConfirmYesButton = BVPauseMenuWidgetPrivate::MakePauseButton(WidgetTree, ConfirmPanel, TEXT("BVPauseConfirmYes"), TEXT("SI"), 274.0f, 140.0f, 110.0f, 38.0f, BVPauseMenuWidgetPrivate::BvButtonNormal);
 	ConfirmYesButton->OnClicked.AddDynamic(this, &UBVPauseMenuWidget::HandleConfirmYesClicked);
 }
 
@@ -271,7 +275,7 @@ void UBVPauseMenuWidget::EnsureSettingsWidget()
 	}
 	SettingsWidget = WidgetTree->ConstructWidget<UBVSettingsWidget>(UBVSettingsWidget::StaticClass(), FName(TEXT("BVPauseSettingsPanel")));
 	RootCanvas->AddChildToCanvas(SettingsWidget);
-	ConfigureFull(SettingsWidget);
+	BVPauseMenuWidgetPrivate::ConfigureFull(SettingsWidget);
 	SettingsWidget->SetVisibility(ESlateVisibility::Collapsed);
 	SettingsWidget->OnPanelClosed.AddUObject(this, &UBVPauseMenuWidget::HandleSettingsClosed);
 }
@@ -393,11 +397,11 @@ void UBVPauseMenuWidget::SetButtonHighlighted(UButton* Button, bool bHighlighted
 	const bool bIsResume = (Button == ResumeButton);
 	if (bHighlighted)
 	{
-		StylePauseButton(Button, BvButtonHighlighted, BvButtonHighlighted, BvButtonPressed);
+		BVPauseMenuWidgetPrivate::StylePauseButton(Button, BVPauseMenuWidgetPrivate::BvButtonHighlighted, BVPauseMenuWidgetPrivate::BvButtonHighlighted, BVPauseMenuWidgetPrivate::BvButtonPressed);
 	}
 	else
 	{
-		StylePauseButton(Button, bIsResume ? BvResumeNormal : BvButtonNormal, BvButtonHovered, BvButtonPressed);
+		BVPauseMenuWidgetPrivate::StylePauseButton(Button, bIsResume ? BVPauseMenuWidgetPrivate::BvResumeNormal : BVPauseMenuWidgetPrivate::BvButtonNormal, BVPauseMenuWidgetPrivate::BvButtonHovered, BVPauseMenuWidgetPrivate::BvButtonPressed);
 	}
 }
 

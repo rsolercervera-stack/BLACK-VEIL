@@ -58,7 +58,7 @@ void UBVLoadingWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 
 namespace
 {
-	void ConfigureFullSlot(UWidget* Widget)
+	void ConfigureLoadingFullSlot(UWidget* Widget)
 	{
 		if (!Widget || !Widget->Slot)
 		{
@@ -74,7 +74,7 @@ namespace
 		}
 	}
 
-	void ConfigureCenteredSlot(UWidget* Widget, const FVector2D& Position, const FVector2D& Size)
+	void ConfigureLoadingCenteredSlot(UWidget* Widget, const FVector2D& Position, const FVector2D& Size)
 	{
 		if (!Widget || !Widget->Slot)
 		{
@@ -108,7 +108,7 @@ void UBVLoadingWidget::BuildLayoutIfNeeded()
 	UBorder* Background = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), FName(TEXT("BVLoadingBackground")));
 	Canvas->AddChildToCanvas(Background);
 	Background->SetBrushColor(FLinearColor(0.012f, 0.014f, 0.016f, 0.97f));
-	ConfigureFullSlot(Background);
+	ConfigureLoadingFullSlot(Background);
 
 	CreatedTitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(TEXT("BVLoadingTitle")));
 	Canvas->AddChildToCanvas(CreatedTitleText);
@@ -119,7 +119,7 @@ void UBVLoadingWidget::BuildLayoutIfNeeded()
 	CreatedTitleText->SetFont(TitleFont);
 	CreatedTitleText->SetText(FText::FromString(TitleBase));
 	CreatedTitleText->SetVisibility(ESlateVisibility::HitTestInvisible);
-	ConfigureCenteredSlot(CreatedTitleText, FVector2D(0.0f, -12.0f), FVector2D(720.0f, 44.0f));
+	ConfigureLoadingCenteredSlot(CreatedTitleText, FVector2D(0.0f, -12.0f), FVector2D(720.0f, 44.0f));
 
 	CreatedSubtitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName(TEXT("BVLoadingSubtitle")));
 	Canvas->AddChildToCanvas(CreatedSubtitleText);
@@ -131,5 +131,5 @@ void UBVLoadingWidget::BuildLayoutIfNeeded()
 	CreatedSubtitleText->SetText(FText::FromString(FString::Printf(TEXT("%s - DEVELOPMENT BETA - v%s"),
 		BVBuildInfo::ProductName, BVBuildInfo::Version)));
 	CreatedSubtitleText->SetVisibility(ESlateVisibility::HitTestInvisible);
-	ConfigureCenteredSlot(CreatedSubtitleText, FVector2D(0.0f, 30.0f), FVector2D(720.0f, 22.0f));
+	ConfigureLoadingCenteredSlot(CreatedSubtitleText, FVector2D(0.0f, 30.0f), FVector2D(720.0f, 22.0f));
 }
