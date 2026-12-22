@@ -43,6 +43,12 @@
         background: rgba(10,15,10,.45); padding: 8px 12px; border: 1px solid rgba(230,238,220,.18);
       }
       #helpbar b { color: #cfe3b8; }
+      #perf {
+        position: fixed; left: 16px; top: 118px; z-index: 40; display: none;
+        background: rgba(10,15,10,.82); border: 1px solid rgba(159,208,138,.45);
+        color: #cfe3b8; font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.55;
+        padding: 8px 12px; white-space: pre-line; pointer-events: none;
+      }
 
       /* ---------- Overlay / menu ---------- */
       #loading {
@@ -103,7 +109,7 @@
       <div id="msg"></div>
       <div id="helpbar">
         <b>WASD</b> mover · <b>Shift</b> correr · <b>Ctrl/C</b> agacharse · <b>Espacio</b> saltar<br />
-        <b>L</b> linterna · <b>F</b> vuelo debug · <b>1/2/3</b> teletransporte · <b>Esc</b> menú
+        <b>L</b> linterna · <b>F</b> vuelo debug · <b>1/2/3</b> teletransporte · <b>P</b> profiler · <b>Esc</b> menú
       </div>
     </div>
 
@@ -122,6 +128,7 @@
           <b>L</b><span>Linterna</span>
           <b>F</b><span>Modo vuelo debug (C = bajar)</span>
           <b>1 · 2 · 3</b><span>Teletransporte: sur / centro / norte</span>
+          <b>P</b><span>Profiler de rendimiento (FPS, draw calls, triángulos)</span>
           <b>Esc</b><span>Volver al menú</span>
         </div>
 
@@ -165,6 +172,7 @@
       </div>
     </div>
 
+    <div id="perf"></div>
     <div id="errbar" style="display:none;position:fixed;left:12px;right:12px;bottom:12px;z-index:99;background:rgba(90,16,12,.92);color:#ffe9e4;border:1px solid #ff8a7a;padding:10px 14px;font-family:ui-monospace,monospace;font-size:12px;line-height:1.5;"></div>
     <div id="loading">GENERANDO EL BOSQUE…</div>
     <script type="module" src="/src/main.ts"></script>

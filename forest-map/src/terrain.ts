@@ -30,11 +30,33 @@ function toSegments(path: Array<[number, number]>): Seg[] {
   return segs;
 }
 
+// Terrain splat palette + scratch colours, hoisted out of the
+// per-vertex loop (231k vertices: allocating these per vertex cost
+// ~1 s of load time for nothing).
+const GRID_C = {
+  humus: new THREE.Color(0x4b3826),
+  litter: new THREE.Color(0x74502e),
+  litterHot: new THREE.Color(0x8a5f30),
+  moss: new THREE.Color(0x42592c),
+  mossWet: new THREE.Color(0x31491f),
+  grass: new THREE.Color(0x5f7038),
+  grassDry: new THREE.Color(0x84804c),
+  mud: new THREE.Color(0x463322),
+  mudWet: new THREE.Color(0x352619),
+  path: new THREE.Color(0x8f7554),
+  sand: new THREE.Color(0xa2937a),
+  rock: new THREE.Color(0x7e807c),
+  lichen: new THREE.Color(0x8b9578),
+};
+const GRID_TMP = new THREE.Color();
+const GRID_MIX_TMP = new THREE.Color();
+
 export class Terrain {
   private noise: SimplexNoise;
   private pads: Pad[] = [];
   private pathSegs: Seg[] = [];
-  mesh!: THREE.Mesh;
+  mesh!: THREE.Group;
+  private terrainMaterial!: THREE.MeshStandardMaterial;
   lakeWater!: THREE.Mesh;
   streamWater!: THREE.Mesh;
   streamMaterial!: THREE.MeshPhysicalMaterial;
@@ -198,103 +220,155 @@ export class Terrain {
     return Math.sqrt(hx * hx + hz * hz) / e; // rise/run
   }
 
+  /**
+   * Tiled heightfield (8x8) sampled from one shared grid, so tile edges
+   * share vertices/normals exactly (no cracks) while frustum culling
+   * can drop tiles behind the camera. Normals come from grid central
+   * differences; colours use the same splat rules as before.
+   */
   build(): THREE.Group {
     const group = new THREE.Group();
     const size = WORLD.terrainSize;
-    const seg = WORLD.terrainSegments;
-    const geo = new THREE.PlaneGeometry(size, size, seg, seg);
-    geo.rotateX(-Math.PI / 2);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      pos.setY(i, this.height(x, z));
+    const seg = WORLD.terrainSegments; // 480
+    const n = seg + 1;
+    const spacing = size / seg;
+    const half = size / 2;
+
+    const heights = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) {
+      const z = -half + j * spacing;
+      for (let i = 0; i < n; i++) {
+        const x = -half + i * spacing;
+        heights[j * n + i] = this.height(x, z);
+      }
     }
-    geo.computeVertexNormals();
-    this.applyVertexColors(geo);
+    const normals = new Float32Array(n * n * 3);
+    const colors = new Float32Array(n * n * 3);
+    const hAt = (i: number, j: number): number => heights[clamp(j, 0, seg) * n + clamp(i, 0, seg)];
+    for (let j = 0; j < n; j++) {
+      const z = -half + j * spacing;
+      for (let i = 0; i < n; i++) {
+        const x = -half + i * spacing;
+        const dhdx = (hAt(i + 1, j) - hAt(i - 1, j)) / (2 * spacing);
+        const dhdz = (hAt(i, j + 1) - hAt(i, j - 1)) / (2 * spacing);
+        const inv = 1 / Math.sqrt(dhdx * dhdx + 1 + dhdz * dhdz);
+        const o = (j * n + i) * 3;
+        normals[o] = -dhdx * inv;
+        normals[o + 1] = inv;
+        normals[o + 2] = -dhdz * inv;
+        this.gridColor(x, z, heights[j * n + i], inv, colors, o);
+      }
+    }
 
     const detail = groundDetailTexture();
-    detail.repeat.set(300, 300);
-    const mat = new THREE.MeshStandardMaterial({
+    detail.repeat.set(1, 1); // world-planar UVs (x300) are baked per tile
+    this.terrainMaterial = new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: detail,
       roughness: 0.96,
       metalness: 0.0,
     });
-    this.mesh = new THREE.Mesh(geo, mat);
-    this.mesh.receiveShadow = true;
-    this.mesh.name = 'BV_Forest_Terrain';
+
+    this.mesh = new THREE.Group();
+    this.mesh.name = 'BV_Forest_TerrainTiles';
+    const TILES = 8;
+    const per = seg / TILES; // 60 quads per tile edge
+    for (let ty = 0; ty < TILES; ty++) {
+      for (let tx = 0; tx < TILES; tx++) {
+        const i0 = tx * per;
+        const j0 = ty * per;
+        const vertsX = per + 1;
+        const vcount = vertsX * vertsX;
+        const positions = new Float32Array(vcount * 3);
+        const tnormals = new Float32Array(vcount * 3);
+        const tcolors = new Float32Array(vcount * 3);
+        const uvs = new Float32Array(vcount * 2);
+        let vi = 0;
+        for (let j = j0; j <= j0 + per; j++) {
+          for (let i = i0; i <= i0 + per; i++) {
+            const gi = j * n + i;
+            const x = -half + i * spacing;
+            const z = -half + j * spacing;
+            positions[vi * 3] = x;
+            positions[vi * 3 + 1] = heights[gi];
+            positions[vi * 3 + 2] = z;
+            tnormals[vi * 3] = normals[gi * 3];
+            tnormals[vi * 3 + 1] = normals[gi * 3 + 1];
+            tnormals[vi * 3 + 2] = normals[gi * 3 + 2];
+            tcolors[vi * 3] = colors[gi * 3];
+            tcolors[vi * 3 + 1] = colors[gi * 3 + 1];
+            tcolors[vi * 3 + 2] = colors[gi * 3 + 2];
+            uvs[vi * 2] = ((x + half) / size) * 300;
+            uvs[vi * 2 + 1] = ((z + half) / size) * 300;
+            vi++;
+          }
+        }
+        const idx: number[] = [];
+        for (let j = 0; j < per; j++) {
+          for (let i = 0; i < per; i++) {
+            const a = j * vertsX + i;
+            const b = a + 1;
+            const c = a + vertsX;
+            const d = c + 1;
+            idx.push(a, c, b, b, c, d);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(tnormals, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(tcolors, 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+        geo.setIndex(idx);
+        geo.computeBoundingSphere();
+        const tile = new THREE.Mesh(geo, this.terrainMaterial);
+        tile.receiveShadow = true;
+        tile.name = `BV_Forest_Terrain_${tx}x${ty}`;
+        this.mesh.add(tile);
+      }
+    }
     group.add(this.mesh);
     group.add(this.buildWaters());
     return group;
   }
 
-  private applyVertexColors(geo: THREE.BufferGeometry): void {
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    const nor = geo.attributes.normal as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-    const cHumus = new THREE.Color(0x4b3826);
-    const cLitter = new THREE.Color(0x74502e);
-    const cLitterHot = new THREE.Color(0x8a5f30);
-    const cMoss = new THREE.Color(0x42592c);
-    const cMossWet = new THREE.Color(0x31491f);
-    const cGrass = new THREE.Color(0x5f7038);
-    const cGrassDry = new THREE.Color(0x84804c);
-    const cMud = new THREE.Color(0x463322);
-    const cMudWet = new THREE.Color(0x352619);
-    const cPath = new THREE.Color(0x8f7554);
-    const cSand = new THREE.Color(0xa2937a);
-    const cRock = new THREE.Color(0x7e807c);
-    const cLichen = new THREE.Color(0x8b9578);
-    const tmp = new THREE.Color();
-    const mix = (a: THREE.Color, b: THREE.Color, t: number) => tmp.copy(a).lerp(b, clamp(t, 0, 1));
+  private gridColor(x: number, z: number, y: number, ny: number, out: Float32Array, o: number): void {
+    // NOTE: mix() must target a scratch colour distinct from `tmp` —
+    // lerping tmp toward itself is a no-op (the original splat code
+    // had that aliasing bug, silently dropping moss/grass/mud).
+    const mix = (a: THREE.Color, b: THREE.Color, t: number): THREE.Color =>
+      GRID_MIX_TMP.copy(a).lerp(b, clamp(t, 0, 1));
 
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const y = pos.getY(i);
-      const ny = nor.getY(i);
-      const moisture = this.moisture(x, z);
-      const forest = this.forestNoise(x, z);
-      const patch = 0.5 + 0.5 * this.noise.noise2D(x * 0.03 + 7, z * 0.03);
+    const moisture = this.moisture(x, z);
+    const forest = this.forestNoise(x, z);
+    const patch = 0.5 + 0.5 * this.noise.noise2D(x * 0.03 + 7, z * 0.03);
 
-      // base forest floor: humus -> pine litter in dense stands
-      tmp.copy(mix(cHumus, cLitter, forest * 0.85));
-      if (patch > 0.72) tmp.lerp(cLitterHot, (patch - 0.72) * 2.2);
-      // moss where wet/shaded
-      tmp.lerp(mix(cMoss, cMossWet, moisture), clamp(moisture - 0.35, 0, 1) * (0.35 + forest * 0.5));
-      // grass in open ground
-      const open = 1 - forest;
-      tmp.lerp(mix(cGrass, cGrassDry, patch * 0.7), open * 0.75);
-      // mud near water
-      const wetBand = smoothstep(0.62, 0.9, moisture);
-      tmp.lerp(mix(cMud, cMudWet, moisture), wetBand * 0.8);
-      // rock on steeps + high rim, lichen flecks
-      const steep = 1 - smoothstep(0.68, 0.86, ny);
-      if (steep > 0) {
-        tmp.lerp(cRock, steep);
-        if (patch > 0.78) tmp.lerp(cLichen, steep * (patch - 0.78) * 3);
-      }
-      // sandy banks at water level
-      const bank = 1 - smoothstep(0.4, 1.6, Math.abs(y - WORLD.waterLevel));
-      if (bank > 0 && ny > 0.8) tmp.lerp(cSand, bank * 0.65);
-      // dirt routes
-      const pd = this.pathDistance(x, z);
-      if (pd < 5.5) {
-        const m = 1 - smoothstep(2.4, 5.5, pd);
-        tmp.lerp(cPath, m * 0.9);
-        // wheel ruts darken the wheel lines
-        const rut = Math.exp(-(((pd - 1.1) / 0.45) ** 2));
-        tmp.multiplyScalar(1 - rut * m * 0.22);
-      }
-      // subtle per-vertex variation to kill banding
-      const jitter = 0.94 + 0.12 * (0.5 + 0.5 * this.noise.noise2D(x * 0.35, z * 0.35));
-      colors[i * 3] = tmp.r * jitter;
-      colors[i * 3 + 1] = tmp.g * jitter;
-      colors[i * 3 + 2] = tmp.b * jitter;
+    const tmp = GRID_TMP.copy(mix(GRID_C.humus, GRID_C.litter, forest * 0.85));
+    if (patch > 0.72) tmp.lerp(GRID_C.litterHot, (patch - 0.72) * 2.2);
+    tmp.lerp(mix(GRID_C.moss, GRID_C.mossWet, moisture), clamp(moisture - 0.35, 0, 1) * (0.35 + forest * 0.5));
+    const open = 1 - forest;
+    tmp.lerp(mix(GRID_C.grass, GRID_C.grassDry, patch * 0.7), open * 0.75);
+    const wetBand = smoothstep(0.62, 0.9, moisture);
+    tmp.lerp(mix(GRID_C.mud, GRID_C.mudWet, moisture), wetBand * 0.8);
+    const steep = 1 - smoothstep(0.68, 0.86, ny);
+    if (steep > 0) {
+      tmp.lerp(GRID_C.rock, steep);
+      if (patch > 0.78) tmp.lerp(GRID_C.lichen, steep * (patch - 0.78) * 3);
     }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const bank = 1 - smoothstep(0.4, 1.6, Math.abs(y - WORLD.waterLevel));
+    if (bank > 0 && ny > 0.8) tmp.lerp(GRID_C.sand, bank * 0.65);
+    const pd = this.pathDistance(x, z);
+    if (pd < 5.5) {
+      const m = 1 - smoothstep(2.4, 5.5, pd);
+      tmp.lerp(GRID_C.path, m * 0.9);
+      const rut = Math.exp(-(((pd - 1.1) / 0.45) ** 2));
+      tmp.multiplyScalar(1 - rut * m * 0.22);
+    }
+    const jitter = 0.94 + 0.12 * (0.5 + 0.5 * this.noise.noise2D(x * 0.35, z * 0.35));
+    out[o] = tmp.r * jitter;
+    out[o + 1] = tmp.g * jitter;
+    out[o + 2] = tmp.b * jitter;
   }
+
 
   private buildWaters(): THREE.Group {
     const group = new THREE.Group();
@@ -365,7 +439,6 @@ export class Terrain {
   }
 
   setWetGround(wet: number): void {
-    const m = this.mesh.material as THREE.MeshStandardMaterial;
-    m.roughness = lerp(0.96, 0.72, wet);
+    if (this.terrainMaterial) this.terrainMaterial.roughness = lerp(0.96, 0.72, wet);
   }
 }

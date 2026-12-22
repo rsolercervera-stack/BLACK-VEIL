@@ -53,6 +53,15 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Shadows re-render only when something that casts/moves changes
+// (sun snap cell, chunk caster toggles, quality/weather switches).
+// The scene is static apart from wind sway, so this saves a full
+// shadow pass on most frames without visible difference.
+renderer.shadowMap.autoUpdate = false;
+renderer.info.autoReset = false; // profiler reads whole-frame totals
+function requestShadowUpdate(): void {
+  renderer.shadowMap.needsUpdate = true;
+}
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -139,13 +148,41 @@ let atmosphere: Atmosphere;
 let windMult = 1;
 let started = false;
 
+// ---- dynamic resolution: hold frame time by adapting render scale ----
+// frameMsEma tracks smoothed frame time; every 0.5 s the scale steps
+// down (min 0.55x of the preset cap) if frames run long, and back up
+// when there is headroom. Reset on quality change + 3 s grace so
+// startup hitches do not collapse the resolution.
+let dynScale = 1;
+let dynTimer = 3;
+let frameMsEma = 16.7;
+function applyPixelRatio(): void {
+  const q = QUALITIES[config.quality];
+  const base = Math.min(devicePixelRatio || 1, q.pixelRatioCap);
+  const pr = Math.max(0.5, base * (config.dynamicResolution ? dynScale : 1));
+  renderer.setPixelRatio(pr);
+  if (composer) composer.setPixelRatio(pr);
+  renderer.setSize(innerWidth, innerHeight);
+  if (composer) composer.setSize(innerWidth, innerHeight);
+}
+
+// ---- perf state ----
+let chunkTimer = 0;
+let lastChunkX = Number.POSITIVE_INFINITY;
+let lastChunkZ = Number.POSITIVE_INFINITY;
+let lastSunSnapX = Number.NaN;
+let lastSunSnapZ = Number.NaN;
+const perfEl = document.getElementById('perf');
+let perfOn = false;
+let perfTimer = 0;
+
 function applyQuality(name: QualityName): void {
   const q = QUALITIES[name];
   config.quality = name;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, q.pixelRatioCap));
-  renderer.setSize(innerWidth, innerHeight);
   if (q.bloom) ensureComposer();
-  if (composer) composer.setSize(innerWidth, innerHeight);
+  dynScale = 1;
+  dynTimer = 3;
+  applyPixelRatio();
   // shadows
   sun.castShadow = q.shadowSize > 0;
   if (q.shadowSize > 0) {
@@ -155,7 +192,18 @@ function applyQuality(name: QualityName): void {
       sun.shadow.map = null;
     }
   }
-  if (vegetation) vegetation.rebuild(q.treeDensity * config.treeDensity, q.grassDensity);
+  if (vegetation) {
+    vegetation.rebuild(q.treeDensity * config.treeDensity, q.grassDensity);
+    // place chunks immediately so the first frames are already culled
+    const fx = player ? player.feet.x : SPAWNS.south.x;
+    const fz = player ? player.feet.z : SPAWNS.south.z;
+    vegetation.updateChunks(fx, fz, q, q.shadowSize > 0);
+    vegetation.shadowDirty = false;
+    lastChunkX = fx;
+    lastChunkZ = fz;
+    chunkTimer = 0.25;
+  }
+  requestShadowUpdate();
   if (atmosphere) atmosphere.setMoteMultiplier(q.particles);
 }
 
@@ -177,6 +225,7 @@ function applyWeather(name: WeatherName): void {
   if (atmosphere) atmosphere.raining = w.rain;
   if (atmosphere) atmosphere.group.traverse(() => { /* rain toggled in update via group children */ });
   if (terrain) terrain.setWetGround(w.wetGround);
+  requestShadowUpdate();
   // rain points visibility follows the flag (2nd points system is rain)
   if (atmosphere) {
     atmosphere.group.children.forEach((child) => {
@@ -299,6 +348,11 @@ async function init(): Promise<void> {
   });
 
   window.addEventListener('keydown', (ev) => {
+    if (ev.code === 'KeyP') {
+      perfOn = !perfOn;
+      if (perfEl) perfEl.style.display = perfOn ? 'block' : 'none';
+      return;
+    }
     if (document.pointerLockElement !== renderer.domElement) return;
     if (ev.code === 'Digit1') { player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg); hud.message('Despliegue sur'); }
     if (ev.code === 'Digit2') { player.teleport(SPAWNS.center.x, SPAWNS.center.z, SPAWNS.center.yawDeg); hud.message('Claro de la cabaña'); }
@@ -308,8 +362,7 @@ async function init(): Promise<void> {
   window.addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight);
-    if (composer) composer.setSize(innerWidth, innerHeight);
+    applyPixelRatio();
   });
 
   loadingEl?.remove();
@@ -346,6 +399,20 @@ function animate(): void {
 function animateFrame(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
+  renderer.info.reset();
+  // dynamic resolution adaptation (0.5 s steps, after the grace timer)
+  if (dt > 0) frameMsEma += (dt * 1000 - frameMsEma) * 0.05;
+  dynTimer -= dt;
+  if (config.dynamicResolution && dynTimer <= 0) {
+    dynTimer = 0.5;
+    if (frameMsEma > 19 && dynScale > 0.55) {
+      dynScale = Math.max(0.55, dynScale * 0.88);
+      applyPixelRatio();
+    } else if (frameMsEma < 12.5 && dynScale < 1) {
+      dynScale = Math.min(1, dynScale * 1.06);
+      applyPixelRatio();
+    }
+  }
 
   player.update(dt);
   const p = player.feet;
@@ -359,6 +426,26 @@ function animateFrame(): void {
   sun.position.set(tx + sunDirTmp.x, sunDirTmp.y + 40, tz + sunDirTmp.z);
   sun.target.position.set(tx, 0, tz);
   sky.position.set(p.x, 0, p.z);
+  if (tx !== lastSunSnapX || tz !== lastSunSnapZ) {
+    lastSunSnapX = tx;
+    lastSunSnapZ = tz;
+    requestShadowUpdate();
+  }
+
+  // chunk visibility/LOD pass (throttled; also on teleports via move eps)
+  chunkTimer -= dt;
+  const chunkMoved = Math.hypot(p.x - lastChunkX, p.z - lastChunkZ) > 8;
+  if (chunkMoved || chunkTimer <= 0) {
+    chunkTimer = 0.25;
+    lastChunkX = p.x;
+    lastChunkZ = p.z;
+    const qq = QUALITIES[config.quality];
+    vegetation.updateChunks(p.x, p.z, qq, qq.shadowSize > 0);
+    if (vegetation.shadowDirty) {
+      vegetation.shadowDirty = false;
+      requestShadowUpdate();
+    }
+  }
 
   terrain.tickWater(t);
   vegetation.tickWind(t, windMult);
@@ -390,6 +477,22 @@ function animateFrame(): void {
     }
   } else {
     renderer.render(scene, camera);
+  }
+
+  if (perfOn && perfEl) {
+    perfTimer -= dt;
+    if (perfTimer <= 0) {
+      perfTimer = 0.25;
+      const info = renderer.info.render;
+      const qNow = QUALITIES[config.quality];
+      const fps = frameMsEma > 0 ? Math.round(1000 / frameMsEma) : 0;
+      perfEl.textContent =
+        `PERF (P)  ${fps} FPS · ${frameMsEma.toFixed(1)} ms/frame\n` +
+        `Draw calls: ${info.calls}   Tris: ${Math.round(info.triangles / 1000)}k\n` +
+        `Instancias visibles (chunks): ${vegetation.visibleInstances.toLocaleString()}\n` +
+        `Res. dinámica: ${(dynScale * 100).toFixed(0)}% (${config.dynamicResolution ? 'on' : 'off'})\n` +
+        `Calidad: ${qNow.label} · Sombras: ${renderer.shadowMap.autoUpdate ? 'auto' : 'bajo demanda'} · Bloom: ${qNow.bloom && !composerBroken ? 'on' : 'off'}`;
+    }
   }
 }
 

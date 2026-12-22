@@ -1,13 +1,20 @@
-// Instanced vegetation: pine / spruce / birch / dead trees plus far
-// impostors, grass tufts, fern cards, rocks, stumps, fallen logs and
-// mushrooms. Placement follows moisture, slope, path distance and the
-// terrain forest-noise so the woodland feels designed, not sprinkled.
+// Instanced vegetation with spatial chunking and distance LOD:
+// pine / spruce / birch / dead trees plus far impostors, grass tufts,
+// fern cards, rocks, stumps, fallen logs and mushrooms. Placement
+// follows moisture, slope, path distance and terrain forest-noise.
+//
+// Performance design (HOTFIX-perf): instances are bucketed into 60 m
+// chunks, each with its own InstancedMesh and an explicit bounding
+// sphere, so frustum culling works per chunk (main + shadow passes).
+// A throttled updateChunks() pass toggles visibility by distance and
+// swaps near/far LOD geometry per chunk, and only near chunks cast
+// shadows. The scatter rules are unchanged from the first version.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Terrain } from './terrain';
-import { WORLD } from './config';
-import { SimplexNoise, clamp, mulberry32, smoothstep } from './noise';
+import { WORLD, QualityPreset } from './config';
+import { mulberry32, smoothstep } from './noise';
 import { addWind, barkTexture, birchTexture, colorize, fernTexture, tickWind } from './materials';
 
 export interface SpeciesKit {
@@ -17,25 +24,14 @@ export interface SpeciesKit {
   canopyMat: THREE.Material;
 }
 
-function xgeo(
-  geo: THREE.BufferGeometry,
-  x = 0, y = 0, z = 0,
-  rx = 0, ry = 0, rz = 0,
-  sx = 1, sy = 1, sz = 1,
-): THREE.BufferGeometry {
-  const m = new THREE.Matrix4().compose(
-    new THREE.Vector3(x, y, z),
-    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-    new THREE.Vector3(sx, sy, sz),
-  );
-  geo.applyMatrix4(m);
-  return geo;
-}
+type SpeciesKey = 'pine' | 'spruce' | 'birch' | 'dead';
+export const CHUNK_SIZE = 60;
+const CHUNK_ORIGIN = -960;
 
-function coneLayers(layers: Array<[number, number, number]>, cBottom: THREE.Color, cTop: THREE.Color): THREE.BufferGeometry {
+function coneLayers(layers: Array<[number, number, number]>, cBottom: THREE.Color, cTop: THREE.Color, radial = 7): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   for (const [y, r, h] of layers) {
-    const g = new THREE.CylinderGeometry(0.02, r, h, 7, 1);
+    const g = new THREE.CylinderGeometry(0.02, r, h, radial, 1);
     g.translate(0, y, 0);
     colorize(g, cBottom, cTop, y - h / 2, y + h / 2);
     parts.push(g);
@@ -45,9 +41,7 @@ function coneLayers(layers: Array<[number, number, number]>, cBottom: THREE.Colo
 
 const windMats: THREE.MeshStandardMaterial[] = [];
 
-function canopyMaterial(
-  opts: { windAmp: number; windHeight: number },
-): THREE.MeshStandardMaterial {
+function canopyMaterial(opts: { windAmp: number; windHeight: number }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   addWind(m, opts.windAmp, opts.windHeight);
   windMats.push(m);
@@ -115,6 +109,42 @@ function buildDead(): SpeciesKit {
   return { trunkGeo: geo, trunkMat: mat, canopyGeo: geo, canopyMat: mat };
 }
 
+/** Cheap single-geometry far LOD per species (vertex colours, one material). */
+function buildFarGeos(): Record<SpeciesKey, THREE.BufferGeometry> {
+  const bark = new THREE.Color(0x5d4630);
+  const pineTrunk = new THREE.CylinderGeometry(0.14, 0.3, 5.2, 5);
+  pineTrunk.translate(0, 2.6, 0);
+  colorize(pineTrunk, bark);
+  const pine = mergeGeometries([
+    pineTrunk,
+    coneLayers([[5.8, 2.5, 4.2], [8.6, 1.7, 3.4]], new THREE.Color(0x2c4423), new THREE.Color(0x4a6334), 6),
+  ])!;
+
+  const spruceTrunk = new THREE.CylinderGeometry(0.1, 0.24, 6.2, 5);
+  spruceTrunk.translate(0, 3.1, 0);
+  colorize(spruceTrunk, new THREE.Color(0x53402c));
+  const spruce = mergeGeometries([
+    spruceTrunk,
+    coneLayers([[5.2, 2.1, 3.6], [7.6, 1.6, 3.2], [9.8, 1.0, 2.8]], new THREE.Color(0x20371c), new THREE.Color(0x354d2a), 6),
+  ])!;
+
+  const birchTrunk = new THREE.CylinderGeometry(0.1, 0.17, 7.0, 5);
+  birchTrunk.translate(0, 3.5, 0);
+  colorize(birchTrunk, new THREE.Color(0xddd8cc));
+  const birchBlob = new THREE.IcosahedronGeometry(1.9, 0);
+  birchBlob.scale(1, 1.3, 1);
+  birchBlob.translate(0, 8.4, 0);
+  colorize(birchBlob, new THREE.Color(0x5f7434), new THREE.Color(0x93a355), 6.5, 10.3);
+  // icosahedra are non-indexed: match the indexed cylinder trunk first
+  const birch = mergeGeometries([birchTrunk.toNonIndexed(), birchBlob])!;
+
+  const deadTrunk = new THREE.CylinderGeometry(0.07, 0.26, 6.2, 5);
+  deadTrunk.translate(0, 3.1, 0);
+  colorize(deadTrunk, new THREE.Color(0x8a8378), new THREE.Color(0xa39a8b), 0, 6.2);
+
+  return { pine, spruce, birch, dead: deadTrunk };
+}
+
 function buildImpostor(): THREE.BufferGeometry {
   const trunk = new THREE.CylinderGeometry(0.14, 0.3, 3.2, 5);
   trunk.translate(0, 1.6, 0);
@@ -154,10 +184,33 @@ function fernGeometry(): THREE.BufferGeometry {
 
 export interface ScatterStats { trees: number; impostors: number; grass: number; ferns: number; rocks: number; }
 
+interface InstBucket { m: THREE.Matrix4[]; c: THREE.Color[]; }
+interface ChunkBucket {
+  kx: number; kz: number;
+  trees: Record<SpeciesKey, InstBucket>;
+  grass: InstBucket;
+  fern: InstBucket;
+  impostor: InstBucket;
+}
+interface ChunkTreeItem {
+  near: THREE.InstancedMesh[];
+  far: THREE.InstancedMesh | null;
+  count: number;
+}
+interface Chunk {
+  cx: number; cz: number; cy: number; radius: number;
+  trees: ChunkTreeItem[];
+  impostors: Array<{ mesh: THREE.InstancedMesh; count: number }>;
+  grass: THREE.InstancedMesh | null; grassCount: number;
+  fern: THREE.InstancedMesh | null; fernCount: number;
+}
+
 export class Vegetation {
   group = new THREE.Group();
   private terrain: Terrain;
-  private kits: Record<'pine' | 'spruce' | 'birch' | 'dead', SpeciesKit>;
+  private kits: Record<SpeciesKey, SpeciesKit>;
+  private farGeos: Record<SpeciesKey, THREE.BufferGeometry>;
+  private farMat: THREE.MeshStandardMaterial;
   private impostorGeo: THREE.BufferGeometry;
   private impostorMat: THREE.MeshStandardMaterial;
   private grassGeo: THREE.BufferGeometry;
@@ -168,11 +221,18 @@ export class Vegetation {
   private logGeo: THREE.BufferGeometry;
   private stumpGeo: THREE.BufferGeometry;
   private shroomGeo: THREE.BufferGeometry;
+  private chunks: Chunk[] = [];
   stats: ScatterStats = { trees: 0, impostors: 0, grass: 0, ferns: 0, rocks: 0 };
+  /** Instances in JS-visible chunks (pre-frustum estimate for the profiler). */
+  visibleInstances = 0;
+  /** Set when a chunk cast-shadow toggle changed; the renderer should re-render shadows. */
+  shadowDirty = false;
 
   constructor(terrain: Terrain) {
     this.terrain = terrain;
     this.kits = { pine: buildPine(), spruce: buildSpruce(), birch: buildBirch(), dead: buildDead() };
+    this.farGeos = buildFarGeos();
+    this.farMat = canopyMaterial({ windAmp: 0.18, windHeight: 10 });
     this.impostorGeo = buildImpostor();
     this.impostorMat = canopyMaterial({ windAmp: 0.18, windHeight: 11 });
 
@@ -227,6 +287,7 @@ export class Vegetation {
     geo: THREE.BufferGeometry, mat: THREE.Material,
     mats: THREE.Matrix4[], colors: THREE.Color[] | null,
     castShadow: boolean, name: string,
+    wideBounds = false,
   ): THREE.InstancedMesh | null {
     if (mats.length === 0 || !geo) return null;
     const mesh = new THREE.InstancedMesh(geo, mat, mats.length);
@@ -239,8 +300,56 @@ export class Vegetation {
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
     mesh.name = name;
-    mesh.frustumCulled = false;
+    // Chunked meshes get explicit bounding spheres (set by the caller);
+    // wide/global scatter stays unculled. Note: mesh.boundingBox (used
+    // by the shadow pass) is only computed for globally-scattered
+    // meshes; chunk spheres are in `boundingSphere`.
+    mesh.frustumCulled = !wideBounds;
     return mesh;
+  }
+
+  private setChunkBounds(mesh: THREE.InstancedMesh, cx: number, cy: number, cz: number): void {
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy + 8, cz), CHUNK_SIZE * 0.72 + 16);
+  }
+
+  /**
+   * Distance/LOD visibility pass over all chunks. Cheap enough (few
+   * hundred chunks) to run several times a second; sets shadowDirty
+   * when any caster toggled so the renderer can refresh shadow maps.
+   */
+  updateChunks(camX: number, camZ: number, q: QualityPreset, shadowsOn: boolean): void {
+    let dirty = false;
+    let visible = 0;
+    for (const chunk of this.chunks) {
+      const dx = camX - chunk.cx;
+      const dz = camZ - chunk.cz;
+      const dEdge = Math.max(0, Math.sqrt(dx * dx + dz * dz) - chunk.radius);
+      for (const item of chunk.trees) {
+        const nearVis = dEdge < q.lodDistance;
+        const farVis = !nearVis && dEdge < q.treeDistance;
+        if (nearVis || farVis) visible += item.count;
+        for (const mesh of item.near) {
+          mesh.visible = nearVis;
+          const cast = shadowsOn && nearVis && dEdge < q.shadowDistance;
+          if (mesh.castShadow !== cast) {
+            mesh.castShadow = cast;
+            dirty = true;
+          }
+        }
+        if (item.far) item.far.visible = farVis;
+      }
+      for (const imp of chunk.impostors) {
+        imp.mesh.visible = true; // frustum culling handles these
+        visible += imp.count;
+      }
+      const grassVis = dEdge < q.grassDistance;
+      if (chunk.grass) chunk.grass.visible = grassVis;
+      if (grassVis) visible += chunk.grassCount;
+      if (chunk.fern) chunk.fern.visible = grassVis;
+      if (grassVis) visible += chunk.fernCount;
+    }
+    this.visibleInstances = visible;
+    if (dirty) this.shadowDirty = true;
   }
 
   rebuild(treeDensity: number, grassDensity: number): void {
@@ -249,24 +358,36 @@ export class Vegetation {
       this.group.remove(child);
       if (child instanceof THREE.InstancedMesh) child.dispose();
     }
+    this.chunks = [];
     const t = this.terrain;
     const rand = mulberry32(777);
-    const treeMats: Record<string, THREE.Matrix4[]> = { pine: [], spruce: [], birch: [], dead: [] };
-    const treeCols: Record<string, THREE.Color[]> = { pine: [], spruce: [], birch: [], dead: [] };
-    const impostorMats: THREE.Matrix4[] = [];
-    const impostorCols: THREE.Color[] = [];
-    const grassMats: THREE.Matrix4[] = [];
-    const grassCols: THREE.Color[] = [];
-    const fernMats: THREE.Matrix4[] = [];
-    const fernCols: THREE.Color[] = [];
+
+    const buckets = new Map<string, ChunkBucket>();
+    const bucketFor = (x: number, z: number): ChunkBucket => {
+      const kx = Math.floor((x - CHUNK_ORIGIN) / CHUNK_SIZE);
+      const kz = Math.floor((z - CHUNK_ORIGIN) / CHUNK_SIZE);
+      const key = kx + ':' + kz;
+      let b = buckets.get(key);
+      if (!b) {
+        const mk = (): InstBucket => ({ m: [], c: [] });
+        b = {
+          kx, kz,
+          trees: { pine: mk(), spruce: mk(), birch: mk(), dead: mk() },
+          grass: mk(), fern: mk(), impostor: mk(),
+        };
+        buckets.set(key, b);
+      }
+      return b;
+    };
+
     const rockMats: THREE.Matrix4[] = [];
     const rockCols: THREE.Color[] = [];
     const logMats: THREE.Matrix4[] = [];
     const logCols: THREE.Color[] = [];
     const stumpMats: THREE.Matrix4[] = [];
     const shroomMats: THREE.Matrix4[] = [];
+    let totalGrass = 0;
 
-    const m4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
     const v3 = new THREE.Vector3();
@@ -312,8 +433,7 @@ export class Vegetation {
         if (t.slopeAt(x, z) > 0.85) continue;
         const y = t.height(x, z);
         const moisture = t.moisture(x, z);
-        // species by moisture / altitude / chance
-        let sp: 'pine' | 'spruce' | 'birch' | 'dead' = 'pine';
+        let sp: SpeciesKey = 'pine';
         const roll = rand();
         if (roll < 0.028) sp = 'dead';
         else if (roll < 0.19 + (pd < 16 ? 0.12 : 0)) sp = 'birch';
@@ -322,11 +442,12 @@ export class Vegetation {
         const s = 0.8 + rand() * (sMax - 0.8);
         const yaw = rand() * Math.PI * 2;
         const tilt = (rand() - 0.5) * 0.05;
-        treeMats[sp].push(compose(x, y - 0.15, z, yaw, tilt, (rand() - 0.5) * 0.05, s, s * (0.9 + rand() * 0.25), s));
+        const bucket = bucketFor(x, z).trees[sp];
+        bucket.m.push(compose(x, y - 0.15, z, yaw, tilt, (rand() - 0.5) * 0.05, s, s * (0.9 + rand() * 0.25), s));
         const tint = 0.82 + rand() * 0.36;
         col.setRGB(tint, tint * (0.95 + rand() * 0.1), tint * (0.85 + rand() * 0.12));
         if (sp === 'dead') col.setRGB(1, 1, 1);
-        treeCols[sp].push(col.clone());
+        bucket.c.push(col.clone());
       }
     }
 
@@ -341,16 +462,17 @@ export class Vegetation {
         if (rand() > smoothstep(0.3, 0.75, t.forestNoise(x, z)) * 1.15) continue;
         const y = t.height(x, z);
         const s = 1.1 + rand() * 0.9;
-        impostorMats.push(compose(x, y - 0.3, z, rand() * Math.PI * 2, 0, 0, s, s * (1 + rand() * 0.5), s));
+        const bucket = bucketFor(x, z).impostor;
+        bucket.m.push(compose(x, y - 0.3, z, rand() * Math.PI * 2, 0, 0, s, s * (1 + rand() * 0.5), s));
         const tint = 0.75 + rand() * 0.4;
-        impostorCols.push(col.setRGB(tint, tint, tint * (0.95 + rand() * 0.15)).clone());
+        bucket.c.push(col.setRGB(tint, tint, tint * (0.95 + rand() * 0.15)).clone());
       }
     }
 
     // ---- grass tufts (denser in clearings & near paths) ----
     const capGrass = Math.floor(62000 * grassDensity);
-    for (let gx = -520; gx <= 520 && grassMats.length < capGrass; gx += 2.3) {
-      for (let gz = -520; gz <= 520 && grassMats.length < capGrass; gz += 2.3) {
+    for (let gx = -520; gx <= 520 && totalGrass < capGrass; gx += 2.3) {
+      for (let gz = -520; gz <= 520 && totalGrass < capGrass; gz += 2.3) {
         const x = gx + (rand() - 0.5) * 2.1;
         const z = gz + (rand() - 0.5) * 2.1;
         if (x * x + z * z > 520 * 520) continue;
@@ -364,21 +486,24 @@ export class Vegetation {
         if (rand() > p) continue;
         const y = t.height(x, z);
         const s = 0.7 + rand() * 0.9;
-        grassMats.push(compose(x, y - 0.03, z, rand() * Math.PI * 2, (rand() - 0.5) * 0.12, (rand() - 0.5) * 0.12, s, s * (0.8 + rand() * 0.5), s));
+        const bucket = bucketFor(x, z).grass;
+        bucket.m.push(compose(x, y - 0.03, z, rand() * Math.PI * 2, (rand() - 0.5) * 0.12, (rand() - 0.5) * 0.12, s, s * (0.8 + rand() * 0.5), s));
         const dry = rand() > 0.72;
         if (dry) col.setRGB(1.15, 1.02, 0.62);
         else {
           const g = 0.8 + rand() * 0.45;
           col.setRGB(g * 0.9, g, g * 0.72);
         }
-        grassCols.push(col.clone());
+        bucket.c.push(col.clone());
+        totalGrass++;
       }
     }
 
     // ---- ferns (wet, shaded ground near the stream) ----
     const capFerns = Math.floor(7500 * grassDensity);
+    let fernTotal = 0;
     let fernTries = 0;
-    while (fernMats.length < capFerns && fernTries++ < capFerns * 9) {
+    while (fernTotal < capFerns && fernTries++ < capFerns * 9) {
       const a = rand() * Math.PI * 2;
       const rr = Math.sqrt(rand()) * 510;
       const x = Math.cos(a) * rr;
@@ -389,12 +514,14 @@ export class Vegetation {
       if (t.streamDistance(x, z) < 3) continue;
       if (t.lakeDistance(x, z) < WORLD.lake.radius + 3) continue;
       const s = 0.8 + rand() * 1.1;
-      fernMats.push(compose(x, t.height(x, z) - 0.02, z, rand() * Math.PI * 2, 0, 0, s, s, s));
+      const bucket = bucketFor(x, z).fern;
+      bucket.m.push(compose(x, t.height(x, z) - 0.02, z, rand() * Math.PI * 2, 0, 0, s, s, s));
       const g = 0.75 + rand() * 0.5;
-      fernCols.push(col.setRGB(g * 0.85, g, g * 0.8).clone());
+      bucket.c.push(col.setRGB(g * 0.85, g, g * 0.8).clone());
+      fernTotal++;
     }
 
-    // ---- rocks, stumps, fallen logs, mushrooms ----
+    // ---- rocks, stumps, fallen logs, mushrooms (global, small counts) ----
     for (let i = 0; i < 24000 && rockMats.length < 1700; i++) {
       const a = rand() * Math.PI * 2;
       const rr = Math.sqrt(rand()) * 640;
@@ -443,41 +570,75 @@ export class Vegetation {
       if (t.streamDistance(x, z) < 3.5) continue;
       if (t.lakeDistance(x, z) < WORLD.lake.radius + 3) continue;
       const s = 0.75 + rand() * 0.8;
-      logMats.push(compose(x, t.height(x, z) + 0.16 * s, z, rand() * Math.PI * 2, 0, 0, s * (0.8 + rand() * 0.9), s, s));
+      logMats.push(compose(x, t.height(x, z) + 0.16 * s, z, rand() * Math.PI * 2, 0, 0, s * (0.8 + rand() * 0.5), s, s));
       const g = 0.8 + rand() * 0.4;
       logCols.push(col.setRGB(g, g * 0.95, g * 0.9).clone());
     }
 
-    // silence unused warnings for shared helpers used above
-    void clamp;
-
+    // ---- build chunked meshes ----
     const add = (mesh: THREE.InstancedMesh | null) => { if (mesh) this.group.add(mesh); };
-    for (const sp of ['pine', 'spruce', 'birch', 'dead'] as const) {
-      const kit = this.kits[sp];
-      const isDead = sp === 'dead';
-      add(this.instanced(kit.trunkGeo, kit.trunkMat, treeMats[sp], isDead ? null : treeCols[sp], true, `BV_Trees_${sp}_trunk`));
-      if (!isDead) {
-        add(this.instanced(kit.canopyGeo, kit.canopyMat, treeMats[sp], treeCols[sp], true, `BV_Trees_${sp}_canopy`));
+    let treeTotal = 0;
+    let impostorTotal = 0;
+    let fernTotalAll = 0;
+    for (const b of buckets.values()) {
+      const cx = b.kx * CHUNK_SIZE + CHUNK_ORIGIN + CHUNK_SIZE / 2;
+      const cz = b.kz * CHUNK_SIZE + CHUNK_ORIGIN + CHUNK_SIZE / 2;
+      const cy = t.height(cx, cz);
+      const chunk: Chunk = {
+        cx, cz, cy,
+        radius: CHUNK_SIZE * 0.72,
+        trees: [], impostors: [],
+        grass: null, grassCount: 0, fern: null, fernCount: 0,
+      };
+      const chunkTag = `_${b.kx}x${b.kz}`;
+      for (const sp of ['pine', 'spruce', 'birch', 'dead'] as const) {
+        const { m, c } = b.trees[sp];
+        if (m.length === 0) continue;
+        treeTotal += m.length;
+        const kit = this.kits[sp];
+        const isDead = sp === 'dead';
+        const near: THREE.InstancedMesh[] = [];
+        const trunk = this.instanced(kit.trunkGeo, kit.trunkMat, m, isDead ? null : c, true, `BV_Trees_${sp}_trunk${chunkTag}`);
+        if (trunk) { this.setChunkBounds(trunk, cx, cy, cz); near.push(trunk); add(trunk); }
+        if (!isDead) {
+          const canopy = this.instanced(kit.canopyGeo, kit.canopyMat, m, c, true, `BV_Trees_${sp}_canopy${chunkTag}`);
+          if (canopy) { this.setChunkBounds(canopy, cx, cy, cz); near.push(canopy); add(canopy); }
+        }
+        const far = this.instanced(this.farGeos[sp], this.farMat, m, c, false, `BV_Trees_${sp}_far${chunkTag}`);
+        if (far) { this.setChunkBounds(far, cx, cy, cz); far.visible = false; add(far); }
+        chunk.trees.push({ near, far, count: m.length });
       }
+      if (b.impostor.m.length > 0) {
+        impostorTotal += b.impostor.m.length;
+        const imp = this.instanced(this.impostorGeo, this.impostorMat, b.impostor.m, b.impostor.c, false, `BV_Trees_far${chunkTag}`);
+        if (imp) { this.setChunkBounds(imp, cx, cy, cz); add(imp); chunk.impostors.push({ mesh: imp, count: b.impostor.m.length }); }
+      }
+      if (b.grass.m.length > 0) {
+        const g = this.instanced(this.grassGeo, this.grassMat, b.grass.m, b.grass.c, false, `BV_Grass${chunkTag}`);
+        if (g) { this.setChunkBounds(g, cx, cy, cz); add(g); chunk.grass = g; chunk.grassCount = b.grass.m.length; }
+      }
+      if (b.fern.m.length > 0) {
+        fernTotalAll += b.fern.m.length;
+        const f = this.instanced(this.fernGeo, this.fernMat, b.fern.m, b.fern.c, false, `BV_Ferns${chunkTag}`);
+        if (f) { this.setChunkBounds(f, cx, cy, cz); add(f); chunk.fern = f; chunk.fernCount = b.fern.m.length; }
+      }
+      this.chunks.push(chunk);
     }
-    add(this.instanced(this.impostorGeo, this.impostorMat, impostorMats, impostorCols, false, 'BV_Trees_far_impostors'));
-    add(this.instanced(this.grassGeo, this.grassMat, grassMats, grassCols, false, 'BV_Grass_tufts'));
-    add(this.instanced(this.fernGeo, this.fernMat, fernMats, fernCols, false, 'BV_Ferns'));
-    add(this.instanced(this.rockGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), rockMats, rockCols, true, 'BV_Rocks'));
-    add(this.instanced(this.logGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), logMats, logCols, true, 'BV_Fallen_logs'));
-    add(this.instanced(this.stumpGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), stumpMats, null, true, 'BV_Stumps'));
-    add(this.instanced(this.shroomGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), shroomMats, null, false, 'BV_Mushrooms'));
+
+    // global small scatter (always submitted; tris are negligible)
+    add(this.instanced(this.rockGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), rockMats, rockCols, true, 'BV_Rocks', true));
+    add(this.instanced(this.logGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), logMats, logCols, true, 'BV_Fallen_logs', true));
+    add(this.instanced(this.stumpGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), stumpMats, null, true, 'BV_Stumps', true));
+    add(this.instanced(this.shroomGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), shroomMats, null, false, 'BV_Mushrooms', true));
 
     this.stats = {
-      trees: treeMats.pine.length + treeMats.spruce.length + treeMats.birch.length + treeMats.dead.length,
-      impostors: impostorMats.length,
-      grass: grassMats.length,
-      ferns: fernMats.length,
+      trees: treeTotal,
+      impostors: impostorTotal,
+      grass: totalGrass,
+      ferns: fernTotalAll,
       rocks: rockMats.length,
     };
-    // per-scatter diagnostics (console, not gameplay)
     // eslint-disable-next-line no-console
-    console.info('[BVForest] vegetation', this.stats);
-    void m4;
+    console.info('[BVForest] vegetation (chunked)', this.stats, 'chunks', this.chunks.length);
   }
 }

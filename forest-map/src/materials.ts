@@ -21,6 +21,8 @@ function makeTexture(
   tex.wrapT = THREE.RepeatWrapping;
   if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   return tex;
 }
 

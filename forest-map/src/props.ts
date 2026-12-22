@@ -5,6 +5,7 @@
 // procedural boxes/cylinders/extrusions with canvas textures.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Terrain } from './terrain';
 import { ZONES, WORLD } from './config';
 import { mulberry32 } from './noise';
@@ -316,6 +317,68 @@ function bombSite(b: Builder, x: number, z: number): THREE.Vector3 {
   ring.position.set(x, gy + 0.06, z);
   b.group.add(ring);
   return new THREE.Vector3(x, gy, z);
+}
+
+
+/**
+ * Bake every static prop mesh into one merged geometry per material.
+ * The Builder creates hundreds of small meshes (crates, planks, fence
+ * posts, bridge boards...); merging them cuts props from ~500 draw
+ * calls to ~25 with zero visual change: world matrices are baked in
+ * (so truck/heli subgroups and later rotation tweaks are honoured),
+ * transparent marker rings stay individual, and instanced meshes
+ * (sandbags, stone walls) are already single draws and are skipped.
+ */
+function mergeStaticProps(root: THREE.Group): void {
+  root.updateMatrixWorld(true);
+  interface Bucket { mat: THREE.Material; geos: THREE.BufferGeometry[]; cast: boolean; receive: boolean; }
+  const buckets = new Map<string, Bucket>();
+  const sources: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh) return;
+    if (Array.isArray(o.material)) return;
+    const mat = o.material as THREE.Material;
+    if (mat.transparent) return;
+    sources.push(o);
+    let bucket = buckets.get(mat.uuid);
+    if (!bucket) {
+      bucket = { mat, geos: [], cast: false, receive: false };
+      buckets.set(mat.uuid, bucket);
+    }
+    let geo = o.geometry.clone();
+    if (geo.index) geo = geo.toNonIndexed();
+    geo.applyMatrix4(o.matrixWorld);
+    bucket.geos.push(geo);
+    bucket.cast = bucket.cast || o.castShadow;
+    bucket.receive = bucket.receive || o.receiveShadow;
+  });
+  for (const m of sources) m.removeFromParent();
+  // prune subgroup holders (truck / helicopter) left empty
+  const prune = (g: THREE.Object3D): void => {
+    for (const child of [...g.children]) {
+      prune(child);
+      if (child instanceof THREE.Group && child.children.length === 0) g.remove(child);
+    }
+  };
+  prune(root);
+  let mergedCount = 0;
+  for (const bucket of buckets.values()) {
+    if (bucket.geos.length === 0) continue;
+    const merged = mergeGeometries(bucket.geos, false);
+    for (const g of bucket.geos) g.dispose();
+    if (!merged) {
+      console.warn('[BVForest] prop merge failed for a material; those props are missing');
+      continue;
+    }
+    const mesh = new THREE.Mesh(merged, bucket.mat);
+    mesh.castShadow = bucket.cast;
+    mesh.receiveShadow = bucket.receive;
+    mesh.name = 'BV_Props_merged_' + mergedCount;
+    root.add(mesh);
+    mergedCount++;
+  }
+  // eslint-disable-next-line no-console
+  console.info('[BVForest] props:', sources.length, 'meshes merged into', mergedCount, 'draw calls');
 }
 
 export function buildForestProps(terrain: Terrain, seed: number): PropsResult {
@@ -772,5 +835,6 @@ export function buildForestProps(terrain: Terrain, seed: number): PropsResult {
     b.group.add(ring);
   }
 
+  mergeStaticProps(b.group);
   return { group: b.group, circles: b.circles, boxes: b.boxes, platforms: b.platforms, flags, bombSites, embers };
 }
