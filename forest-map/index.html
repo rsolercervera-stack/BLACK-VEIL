@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BLACK VEIL — Bosque denso (mapa táctico)</title>
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0c100c; }
+      #app { position: fixed; inset: 0; }
+      #app canvas { display: block; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+      /* ---------- HUD ---------- */
+      #hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s; z-index: 5; }
+      #hud.on { opacity: 1; }
+      #compass { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: 360px; height: 36px; }
+      #topleft {
+        position: absolute; top: 14px; left: 16px; color: #e6eedd;
+        text-shadow: 0 1px 3px rgba(0,0,0,.8); font-family: ui-monospace, monospace;
+      }
+      #topleft .title { font-size: 13px; letter-spacing: .22em; color: #cfe3b8; }
+      #fps { font-size: 12px; color: #9fd08a; margin-top: 4px; }
+      #pos { font-size: 11px; color: rgba(230,238,221,.75); }
+      #zone { font-size: 12px; color: #ffd98a; margin-top: 3px; letter-spacing: .06em; }
+      #minimapWrap { position: absolute; top: 14px; right: 16px; text-align: center; }
+      #minimap { width: 190px; height: 190px; border: 1px solid rgba(230,238,220,.35); background: rgba(10,14,10,.6); }
+      #minimapWrap .n { color: #cfe3b8; font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: .3em; }
+      #crosshair { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; }
+      #crosshair .dot { position: absolute; inset: 0; background: rgba(240,246,230,.85); border-radius: 50%; }
+      #crosshair .t { position: absolute; background: rgba(240,246,230,.7); }
+      #crosshair .u { left: 1px; top: -13px; width: 2px; height: 7px; }
+      #crosshair .d { left: 1px; top: 8px; width: 2px; height: 7px; }
+      #crosshair .l { top: 1px; left: -13px; height: 2px; width: 7px; }
+      #crosshair .r { top: 1px; left: 8px; height: 2px; width: 7px; }
+      #msg {
+        position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%);
+        color: #ffd98a; font-family: ui-monospace, monospace; font-size: 14px; letter-spacing: .08em;
+        text-shadow: 0 1px 4px rgba(0,0,0,.9); opacity: 0; transition: opacity .5s; white-space: nowrap;
+      }
+      #helpbar {
+        position: absolute; left: 16px; bottom: 14px; color: rgba(230,238,221,.82);
+        font-family: ui-monospace, monospace; font-size: 11px; line-height: 1.65;
+        background: rgba(10,15,10,.45); padding: 8px 12px; border: 1px solid rgba(230,238,220,.18);
+      }
+      #helpbar b { color: #cfe3b8; }
+
+      /* ---------- Overlay / menu ---------- */
+      #loading {
+        position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+        background: #0c100c; color: #cfe3b8; font-family: ui-monospace, monospace; font-size: 15px; letter-spacing: .15em;
+      }
+      #overlay {
+        position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center;
+        background: radial-gradient(ellipse at center, rgba(8,12,8,.55), rgba(5,8,5,.9));
+      }
+      #overlay.on { display: flex; }
+      .panel {
+        width: min(560px, 92vw); max-height: 92vh; overflow-y: auto; color: #e6eedd;
+        background: rgba(13,18,13,.92); border: 1px solid rgba(159,208,138,.35);
+        padding: 26px 30px; font-family: ui-monospace, monospace;
+        box-shadow: 0 20px 60px rgba(0,0,0,.6);
+      }
+      .panel h1 { font-size: 20px; letter-spacing: .28em; margin: 0 0 2px; color: #cfe3b8; }
+      .panel h2 { font-size: 12px; letter-spacing: .18em; color: #9fd08a; margin: 20px 0 8px; }
+      .panel p { font-size: 12.5px; line-height: 1.6; color: rgba(230,238,221,.85); margin: 6px 0; }
+      .panel .keys { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 12px; }
+      .panel .keys b { color: #ffd98a; font-weight: 600; white-space: nowrap; }
+      .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 9px 0; font-size: 12.5px; }
+      .row label { color: rgba(230,238,221,.85); }
+      .row select, .row input[type="number"] {
+        background: #1a221a; color: #e6eedd; border: 1px solid rgba(159,208,138,.4);
+        padding: 5px 8px; font-family: inherit; font-size: 12.5px;
+      }
+      .row input[type="range"] { width: 190px; accent-color: #9fd08a; }
+      .row .val { color: #9fd08a; width: 44px; text-align: right; }
+      #playBtn {
+        margin-top: 22px; width: 100%; padding: 13px; cursor: pointer;
+        background: #2c4423; color: #eaf5dd; border: 1px solid #9fd08a;
+        font-family: inherit; font-size: 14px; letter-spacing: .25em;
+      }
+      #playBtn:hover { background: #3a5a2e; }
+      .note { font-size: 11px; color: rgba(230,238,221,.55); margin-top: 10px; line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="hud">
+      <canvas id="compass" width="360" height="36"></canvas>
+      <div id="topleft">
+        <div class="title">BLACK VEIL · BOSQUE</div>
+        <div id="fps">— FPS</div>
+        <div id="pos">X 0 · Z 0</div>
+        <div id="zone">Bosque abierto</div>
+      </div>
+      <div id="minimapWrap">
+        <div class="n">N</div>
+        <canvas id="minimap" width="190" height="190"></canvas>
+      </div>
+      <div id="crosshair">
+        <span class="t u"></span><span class="t d"></span><span class="t l"></span><span class="t r"></span><span class="dot"></span>
+      </div>
+      <div id="msg"></div>
+      <div id="helpbar">
+        <b>WASD</b> mover · <b>Shift</b> correr · <b>Ctrl/C</b> agacharse · <b>Espacio</b> saltar<br />
+        <b>L</b> linterna · <b>F</b> vuelo debug · <b>1/2/3</b> teletransporte · <b>Esc</b> menú
+      </div>
+    </div>
+
+    <div id="overlay">
+      <div class="panel">
+        <h1>BLACK VEIL — BOSQUE DENSO</h1>
+        <p>Mapa táctico procedural de ~1 km²: campamento abandonado al norte, cabaña de caza en el centro
+        y aserradero al sur, unidos por el puente sobre el arroyo. Bosque mixto boreal con ~40&#8202;000 árboles.</p>
+
+        <h2>CONTROLES</h2>
+        <div class="keys">
+          <b>WASD / Ratón</b><span>Movimiento y mirada (clic para capturar el ratón)</span>
+          <b>Shift</b><span>Correr</span>
+          <b>Ctrl o C</b><span>Agacharse</span>
+          <b>Espacio</b><span>Saltar (en vuelo debug: subir)</span>
+          <b>L</b><span>Linterna</span>
+          <b>F</b><span>Modo vuelo debug (C = bajar)</span>
+          <b>1 · 2 · 3</b><span>Teletransporte: sur / centro / norte</span>
+          <b>Esc</b><span>Volver al menú</span>
+        </div>
+
+        <h2>CALIDAD Y CLIMA</h2>
+        <div class="row"><label for="qualitySel">Calidad</label>
+          <select id="qualitySel">
+            <option value="low">Bajo</option>
+            <option value="medium">Medio</option>
+            <option value="high" selected>Alto</option>
+            <option value="ultra">Ultra</option>
+          </select>
+        </div>
+        <div class="row"><label for="weatherSel">Clima / hora</label>
+          <select id="weatherSel">
+            <option value="dawn" selected>Amanecer</option>
+            <option value="dusk">Atardecer</option>
+            <option value="overcast">Nublado</option>
+            <option value="rain">Lluvia</option>
+          </select>
+        </div>
+        <div class="row"><label for="densityRange">Densidad de árboles</label>
+          <span><input id="densityRange" type="range" min="25" max="180" value="100" /> <span class="val" id="densityVal">100%</span></span>
+        </div>
+        <div class="row"><label for="fogRange">Niebla</label>
+          <span><input id="fogRange" type="range" min="30" max="250" value="100" /> <span class="val" id="fogVal">100%</span></span>
+        </div>
+        <div class="row"><label for="windRange">Viento</label>
+          <span><input id="windRange" type="range" min="0" max="250" value="100" /> <span class="val" id="windVal">100%</span></span>
+        </div>
+        <div class="row"><label for="volumeRange">Volumen ambiente</label>
+          <span><input id="volumeRange" type="range" min="0" max="100" value="70" /> <span class="val" id="volumeVal">70%</span></span>
+        </div>
+        <div class="row"><label for="seedInput">Semilla del mundo</label>
+          <span><input id="seedInput" type="number" value="20261220" style="width:130px" />
+          <button id="seedBtn" style="background:#1a221a;color:#e6eedd;border:1px solid rgba(159,208,138,.4);padding:5px 10px;cursor:pointer;font-family:inherit">Aplicar y recargar</button></span>
+        </div>
+
+        <button id="playBtn">ENTRAR AL BOSQUE</button>
+        <p class="note">Todo el terreno, vegetación, estructuras y audio se generan proceduralmente desde la semilla;
+        no se descarga ningún asset. Cambiar calidad/clima se aplica al instante; la semilla recarga el mundo.</p>
+      </div>
+    </div>
+
+    <div id="loading">GENERANDO EL BOSQUE…</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

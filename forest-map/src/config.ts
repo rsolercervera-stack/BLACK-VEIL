@@ -1,0 +1,112 @@
+// Central tunables for the forest map. Everything the level designer
+// would window-shop lives here: seed, world size, tree density,
+// quality presets and weather/time-of-day presets.
+
+export const WORLD = {
+  playableRadius: 500, // metres from centre that are walkable
+  terrainSize: 1700, // full heightfield edge (incl. decorative rim)
+  terrainSegments: 480,
+  lake: { x: -270, z: 235, radius: 78 },
+  waterLevel: -0.7,
+} as const;
+
+/** Zone layout (x, z). North is -Z. */
+export const ZONES = {
+  northCamp: { x: -30, z: -385, padRadius: 58 },
+  centerCabin: { x: 0, z: 0, padRadius: 46 },
+  southLogging: { x: 35, z: 395, padRadius: 62 },
+  bridge: { x: 0, z: 302 },
+  bunker: { x: 215, z: -150 },
+  heliWreck: { x: -195, z: 95 },
+  barnRuins: { x: 150, z: 110 },
+} as const;
+
+export const SPAWNS = {
+  south: { x: 8, z: 458, yawDeg: 180 },
+  center: { x: -14, z: 18, yawDeg: 8 },
+  north: { x: -30, z: -448, yawDeg: 0 },
+} as const;
+
+export type QualityName = 'low' | 'medium' | 'high' | 'ultra';
+
+export interface QualityPreset {
+  label: string;
+  pixelRatioCap: number;
+  treeDensity: number; // multiplier over the base scatter
+  grassDensity: number;
+  shadowSize: number; // 0 = shadows off
+  bloom: boolean;
+  particles: number; // ambient motes multiplier
+}
+
+export const QUALITIES: Record<QualityName, QualityPreset> = {
+  low: { label: 'Bajo', pixelRatioCap: 1, treeDensity: 0.4, grassDensity: 0.35, shadowSize: 0, bloom: false, particles: 0.4 },
+  medium: { label: 'Medio', pixelRatioCap: 1.5, treeDensity: 0.7, grassDensity: 0.65, shadowSize: 1024, bloom: false, particles: 0.7 },
+  high: { label: 'Alto', pixelRatioCap: 2, treeDensity: 1.0, grassDensity: 1.0, shadowSize: 2048, bloom: true, particles: 1.0 },
+  ultra: { label: 'Ultra', pixelRatioCap: 2, treeDensity: 1.45, grassDensity: 1.5, shadowSize: 2048, bloom: true, particles: 1.6 },
+};
+
+export type WeatherName = 'dawn' | 'dusk' | 'overcast' | 'rain';
+
+export interface WeatherPreset {
+  label: string;
+  sunColor: number;
+  sunIntensity: number;
+  sunElevationDeg: number;
+  sunAzimuthDeg: number;
+  hemiIntensity: number;
+  skyColor: number;
+  fogColor: number;
+  fogDensity: number;
+  exposure: number;
+  windAmp: number;
+  rain: boolean;
+  wetGround: number; // 0..1, darkens terrain + lowers roughness
+}
+
+export const WEATHERS: Record<WeatherName, WeatherPreset> = {
+  dawn: {
+    label: 'Amanecer', sunColor: 0xffc98a, sunIntensity: 3.1,
+    sunElevationDeg: 17, sunAzimuthDeg: 105, hemiIntensity: 0.55,
+    skyColor: 0x9db8c8, fogColor: 0xc6c9ae, fogDensity: 0.0016,
+    exposure: 1.05, windAmp: 1.0, rain: false, wetGround: 0.15,
+  },
+  dusk: {
+    label: 'Atardecer', sunColor: 0xff9a55, sunIntensity: 2.6,
+    sunElevationDeg: 9, sunAzimuthDeg: 262, hemiIntensity: 0.38,
+    skyColor: 0x7e7f9e, fogColor: 0xa8908a, fogDensity: 0.0021,
+    exposure: 1.0, windAmp: 1.2, rain: false, wetGround: 0.1,
+  },
+  overcast: {
+    label: 'Nublado', sunColor: 0xbcc8ce, sunIntensity: 1.5,
+    sunElevationDeg: 42, sunAzimuthDeg: 180, hemiIntensity: 0.95,
+    skyColor: 0x8fa3ab, fogColor: 0xa7b5ac, fogDensity: 0.0027,
+    exposure: 0.98, windAmp: 1.35, rain: false, wetGround: 0.45,
+  },
+  rain: {
+    label: 'Lluvia', sunColor: 0x9fb2bd, sunIntensity: 1.1,
+    sunElevationDeg: 38, sunAzimuthDeg: 195, hemiIntensity: 0.8,
+    skyColor: 0x75868e, fogColor: 0x8b9a92, fogDensity: 0.0042,
+    exposure: 0.94, windAmp: 1.7, rain: true, wetGround: 1.0,
+  },
+};
+
+export interface GameConfig {
+  seed: number;
+  quality: QualityName;
+  weather: WeatherName;
+  treeDensity: number; // user multiplier on top of the preset
+  fogDensity: number; // user multiplier on top of the preset
+  windAmp: number; // user multiplier
+  masterVolume: number;
+}
+
+export const DEFAULT_CONFIG: GameConfig = {
+  seed: 20261220,
+  quality: 'high',
+  weather: 'dawn',
+  treeDensity: 1,
+  fogDensity: 1,
+  windAmp: 1,
+  masterVolume: 0.7,
+};
