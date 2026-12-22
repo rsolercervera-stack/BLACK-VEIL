@@ -2,6 +2,15 @@
 
 Formato: cambios reales por versión (sin fechas de finalización falsas). Las entradas describen código presente en el repositorio; la compilación UE se anota aparte cuando exista.
 
+## [Sin publicar] — HOTFIX 020 (2026-12-21): ultimos 3 errores de compilacion en BVSettingsWidget
+
+La recompilacion del propietario tras HOTFIX 019 dejo solo tres errores, todos en Settings:
+
+- **A (C2664) delegados de UCheckBox:** en UE 5.4.4 `OnCheckStateChanged` es `TBaseDynamicMulticastDelegate<..., void, bool>`; los 6 handlers (`OnVSyncChanged`, `OnInvertYChanged`, `OnHeadBobChanged`, `OnShakeChanged`, `OnReduceShakeChanged`, `OnFpsCounterChanged`) pasan de `ECheckBoxState State` a `bool bIsChecked` en header y .cpp, con los cuerpos usando el bool directamente (`WorkingCopy.bVSync = bIsChecked;`...). `SetIsChecked(bool)` ya era correcto.
+- **B (C2065/C2660) `ScalabilityNames`:** el array de 9 nombres de grupo SI existia (namespace, linea 125) pero el HOTFIX 019 lo dejo sin cualificar tras renombrar el namespace anonimo; el uso en el bucle de etiquetas va ahora como `BVSettingsWidgetPrivate::ScalabilityNames[i]`. La llamada a `MakeLabel` ya coincidia con la firma real (con parametro Name); no se toca. Auditoria: ningun otro simbolo del namespace quedo sin cualificar en los tres widgets.
+- **C (C2659) asignacion en linea 290:** eliminada la asignacion `Combo->IsFocusable = true;` de `MakeRowCombo` (en 5.4.4 eso es asignar a una funcion en UComboBoxString); el foco de los controles hijos queda en los defaults de UMG y el foco del panel se gestiona a nivel UserWidget. Las asignaciones de Button/CheckBox/Slider compilaban y se conservan.
+- **Validador:** +1 check (BVSettingsWidget.h sin ECheckBoxState en codigo). Total 88 -> 89. Pendiente de confirmacion recompilando en el PC.
+
 ## [Sin publicar] — HOTFIX 019 (2026-12-21): errores de compilacion UMG en UE 5.4.4 (A-G)
 
 La compilacion del editor (`BlackVeilEditor Win64 Development`) fallo en los tres widgets del front-end con siete grupos de errores. Sin cambios de gameplay, armas, fisicas, assets ni mapas.

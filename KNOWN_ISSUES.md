@@ -180,3 +180,12 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
   Validador estatico con 3 checks nuevos (85 -&gt; 88). Pendiente de confirmacion
   recompilando en el PC; pueden quedar errores de enlace/cook de la primera
   build completa.
+
+- **HOTFIX 020 (ultimos errores UMG corregidos en codigo):** tras 019 quedaban
+  (A) handlers de CheckBox con `ECheckBoxState` frente al delegado real de
+  5.4.4 `(void, bool)` -&gt; firmas `bool bIsChecked`; (B) `ScalabilityNames`
+  sin cualificar tras el namespace con nombre -&gt;
+  `BVSettingsWidgetPrivate::ScalabilityNames[i]`; (C) asignacion
+  `Combo-&gt;IsFocusable = true` invalida en 5.4.4 -&gt; eliminada. Validador
+  88 -&gt; 89 checks. Falta la confirmacion recompilando en el PC (posibles
+  errores de enlace/cook en la primera build completa).

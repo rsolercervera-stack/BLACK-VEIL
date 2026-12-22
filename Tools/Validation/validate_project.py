@@ -469,6 +469,15 @@ def check_cpp_umg_unity():
     check(not bad_focus, "Sin ->SetIsFocusable() en componentes UMG (usar la propiedad IsFocusable): %s" % bad_focus)
     check(not bad_add, "Sin AddUObject en delegados dinamicos UMG (usar AddDynamic + UFUNCTION): %s" % bad_add)
     check(not duplicates, "Sin simbolos duplicados en namespaces anonimos (colision unity): %s" % duplicates)
+    # HOTFIX 020: in UE 5.4.4 UCheckBox::OnCheckStateChanged passes bool,
+    # so BVSettingsWidget handlers must take bool (ECheckBoxState fails C2664).
+    settings_header = ROOT / "Source" / "BlackVeil" / "Public" / "UI" / "BVSettingsWidget.h"
+    bad_checkbox_sig = []
+    if settings_header.exists():
+        header_code = _strip_cpp_comments(read_text(settings_header))
+        if re.search(r'\bECheckBoxState\b', header_code):
+            bad_checkbox_sig.append(str(settings_header.relative_to(ROOT)))
+    check(not bad_checkbox_sig, "Handlers de CheckBox de Settings con bool (sin ECheckBoxState): %s" % bad_checkbox_sig)
 
 
 def check_build_files():
