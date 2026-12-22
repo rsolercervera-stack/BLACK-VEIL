@@ -478,6 +478,23 @@ def check_cpp_umg_unity():
         if re.search(r'\bECheckBoxState\b', header_code):
             bad_checkbox_sig.append(str(settings_header.relative_to(ROOT)))
     check(not bad_checkbox_sig, "Handlers de CheckBox de Settings con bool (sin ECheckBoxState): %s" % bad_checkbox_sig)
+    # HOTFIX 021: a // comment inserted mid-statement comments out the rest
+    # of the line (arguments and the closing ');'), breaking the call.
+    # Flag lines where parens are still open before // and the commented
+    # tail contains a statement terminator.
+    bad_midcomment = []
+    string_re = re.compile(r'"(?:\\.|[^"\\])*"')
+    for path in cpp_files:
+        rel = str(path.relative_to(ROOT))
+        for lineno, raw_line in enumerate(read_text(path).split('\n'), 1):
+            line = string_re.sub('""', raw_line)
+            idx = line.find('//')
+            if idx < 0:
+                continue
+            before, after = line[:idx], line[idx + 2:]
+            if before.count('(') - before.count(')') > 0 and ');' in after:
+                bad_midcomment.append("%s:%d" % (rel, lineno))
+    check(not bad_midcomment, "Sin comentarios // a mitad de sentencia: %s" % bad_midcomment)
 
 
 def check_build_files():

@@ -189,3 +189,10 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
   `Combo-&gt;IsFocusable = true` invalida en 5.4.4 -&gt; eliminada. Validador
   88 -&gt; 89 checks. Falta la confirmacion recompilando en el PC (posibles
   errores de enlace/cook en la primera build completa).
+
+- **HOTFIX 021 (resuelto):** un comentario `//` insertado a mitad de la llamada
+  a `MakeLabel` en BVSettingsWidget.cpp comentaba el resto de la linea
+  (argumentos y `);`), provocando C2660/C2146. Comentario movido al final de
+  la sentencia; validador con guardia anti-resto-comentado (90 checks).
+  Pendiente solo la confirmacion recompilando en el PC y la primera build
+  completa (enlace/cook).

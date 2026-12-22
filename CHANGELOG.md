@@ -2,6 +2,12 @@
 
 Formato: cambios reales por versión (sin fechas de finalización falsas). Las entradas describen código presente en el repositorio; la compilación UE se anota aparte cuando exista.
 
+## [Sin publicar] — HOTFIX 021 (2026-12-21): comentario a mitad de sentencia en BVSettingsWidget (C2660/C2146)
+
+Ultimo error de compilacion del propietario: `MakeLabel` "no acepta 3 argumentos" y cascada de sintaxis en la linea siguiente. Causa: el propio HOTFIX 020 inserto el comentario `// HOTFIX 020: ...` **entre** `ScalabilityNames[i]` y el resto de argumentos; todo lo demas de la linea (incluidos `, 14, ...` y el `);` de cierre) quedo comentado. Corregido moviendo el comentario al final de la sentencia, tras el `);`. La llamada vuelve a tener sus 8 argumentos (`Page, Name, Text, FontSize, Color, X, Y, Width`) segun la firma real de `MakeLabel`. Auditoria del modulo: ningun otro comentario HOTFIX estaba a mitad de sentencia.
+
+**Validador:** +1 check (ningun `//` con parentesis abiertos y `);` en el texto comentado). Total 89 -> 90.
+
 ## [Sin publicar] — HOTFIX 020 (2026-12-21): ultimos 3 errores de compilacion en BVSettingsWidget
 
 La recompilacion del propietario tras HOTFIX 019 dejo solo tres errores, todos en Settings:
