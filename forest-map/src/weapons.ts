@@ -1129,6 +1129,11 @@ export class WeaponSystem {
   }
 
   currentLabel(): string { return this.inst?.def.displayName ?? ''; }
+  /** Current first-person viewmodel group (cloned for the TP body, Phase D). */
+  currentGroup(): THREE.Group | null { return this.inst?.group ?? null; }
+  private vmSuppressed = false;
+  /** Hide the first-person viewmodel (third-person camera, Phase D). */
+  setViewmodelSuppressed(on: boolean): void { this.vmSuppressed = on; }
   currentDef(): WeaponDef | null { return this.inst?.def ?? null; }
   isScoped(): boolean {
     const inst = this.inst;
@@ -2218,7 +2223,7 @@ export class WeaponSystem {
 
     const breathVm = Math.sin(t * 1.25) * 0.0016 * def.sway.idle * (this.adsAmount > 0.5 ? 1.6 : 0.7) * stats.swayMult;
     const adsPosY = -inst.sightY - 0.005;
-    this.vmRoot.visible = locked;
+    this.vmRoot.visible = locked && !this.vmSuppressed;
     this.vmRoot.position.set(
       THREE.MathUtils.lerp(WeaponSystem.HIP_POS.x, 0, this.adsAmount) + bobX + this.swayX * 0.4,
       THREE.MathUtils.lerp(WeaponSystem.HIP_POS.y, adsPosY, this.adsAmount)
@@ -2233,7 +2238,7 @@ export class WeaponSystem {
     );
     if (def.class === 'sniper' && this.isScoped()) {
       // through the scope the weapon body is hidden by the overlay design
-      this.vmRoot.visible = locked && this.adsAmount < 0.92;
+      this.vmRoot.visible = locked && !this.vmSuppressed && this.adsAmount < 0.92;
     }
 
     // spread readout (HUD crosshair + F1 panel)

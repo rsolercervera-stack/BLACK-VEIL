@@ -17,6 +17,7 @@ import { Hud } from './hud';
 import { ForestAudio } from './audio';
 import { Atmosphere } from './effects';
 import { WeaponSystem } from './weapons';
+import { PlayerBody } from './body';
 
 const params = new URLSearchParams(location.search);
 const config: GameConfig = { ...DEFAULT_CONFIG };
@@ -168,6 +169,10 @@ let hud: Hud;
 let audio: ForestAudio;
 let atmosphere: Atmosphere;
 let weapons: WeaponSystem;
+let playerBody: PlayerBody;
+let thirdPerson = false;
+let photoMode = false;
+let lastBodyGun: THREE.Group | null = null;
 
 // ---- Phase B: baked lightmaps fetched during loading (precarga total) ----
 type BakedWeather = 'dawn' | 'dusk' | 'overcast' | 'night';
@@ -370,6 +375,7 @@ async function init(): Promise<void> {
   scene.add(camera);
   player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg);
   weapons = new WeaponSystem(scene, camera, terrain, props.circles, props.boxes, player, audio);
+  playerBody = new PlayerBody(scene, terrain);
 
   hud = new Hud(terrain, props.flags, props.bombSites);
   if (SOFTWARE_RENDERER) {
@@ -460,6 +466,17 @@ async function init(): Promise<void> {
     if (ev.code === 'Digit7') { player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg); hud.message('Despliegue sur'); }
     if (ev.code === 'Digit8') { player.teleport(SPAWNS.center.x, SPAWNS.center.z, SPAWNS.center.yawDeg); hud.message('Claro de la cabaña'); }
     if (ev.code === 'Digit9') { player.teleport(SPAWNS.north.x, SPAWNS.north.z, SPAWNS.north.yawDeg); hud.message('Campamento norte'); }
+    if (ev.code === 'KeyH') {
+      thirdPerson = !thirdPerson;
+      weapons.setViewmodelSuppressed(thirdPerson);
+      hud.message(thirdPerson ? 'Tercera persona (H)' : 'Primera persona (H)');
+    }
+    if (ev.code === 'F2') {
+      ev.preventDefault();
+      photoMode = !photoMode;
+      hudEl.style.display = photoMode ? 'none' : '';
+      if (ammoEl) ammoEl.style.display = photoMode ? 'none' : '';
+    }
   });
 
   window.addEventListener('resize', () => {
@@ -563,6 +580,11 @@ function animateFrame(): void {
 
   player.update(dt);
   weapons.update(dt, t);
+  {
+    const wg = weapons.currentGroup();
+    if (wg !== lastBodyGun) { lastBodyGun = wg; playerBody.setWeapon(wg); }
+    playerBody.update(dt, player, thirdPerson);
+  }
   const p = player.feet;
 
   // sun + shadow frustum follow the player (snapped to reduce shimmer)
@@ -610,6 +632,18 @@ function animateFrame(): void {
 
   const q = QUALITIES[config.quality];
   const gpuTimed = gpuTimerBegin();
+  if (thirdPerson) {
+    // pull the camera back along the view direction (rotation untouched)
+    const cp = Math.cos(player.pitch);
+    const fx = -Math.sin(player.yaw) * cp;
+    const fy = Math.sin(player.pitch);
+    const fz = -Math.cos(player.yaw) * cp;
+    camera.position.x -= fx * 4.2;
+    camera.position.y -= fy * 4.2;
+    camera.position.z -= fz * 4.2;
+    const minY = terrain.height(camera.position.x, camera.position.z) + 0.45;
+    if (camera.position.y < minY) camera.position.y = minY;
+  }
   if (q.bloom && composer && !composerBroken) {
     try {
       composer.render();

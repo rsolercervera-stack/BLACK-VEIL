@@ -69,6 +69,8 @@ export class PlayerController {
   sensMult = 1;
   /** Camera trauma 0..1 (explosions, near misses); decays in update. */
   trauma = 0;
+  /** Public copy of the stride phase for body/leg animation (Phase D). */
+  stridePhase = 0;
   private leanCur = 0;
   private slideTimer = 0;
   private staminaDelay = 0;
@@ -345,6 +347,7 @@ export class PlayerController {
     this.landDip += (0 - this.landDip) * Math.min(1, dt * 6);
     if (this.trauma > 0) this.trauma = Math.max(0, this.trauma - dt * 0.55);
 
+    this.stridePhase = this.bobPhase;
     void this.stepAcc;
     // lean (Q/E): smooth lateral peek with camera roll
     const leanTarget = this.fly || this.prone || this.sliding ? 0 : (k.has('KeyQ') ? -1 : 0) + (k.has('KeyE') ? 1 : 0);
