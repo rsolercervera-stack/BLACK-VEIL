@@ -190,7 +190,7 @@ void ABVWeaponBase::BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bI
 	const float GX = ReceiverLen * 0.5f + HandguardLen * 0.5f; // handguard centre X
 
 	MakePart(TEXT("Part_Receiver"), Cube, FVector(0.0f, 0.0f, 0.0f), FRotator::ZeroRotator,
-		FVector(ReceiverLen / 100.0f, 0.07f, 0.09f), false);
+		FVector(ReceiverLen / 100.0f, 0.058f, 0.078f), false); // HOTFIX 022: slimmer receiver
 	MakePart(TEXT("Part_Handguard"), Cube, FVector(GX, 0.0f, 0.5f), FRotator::ZeroRotator,
 		FVector(HandguardLen / 100.0f, 0.062f, 0.062f), bIsShotgun);
 	MakePart(TEXT("Part_Barrel"), Cylinder, FVector(GX + HandguardLen * 0.5f + BarrelLen * 0.5f, 0.0f, 1.5f),
@@ -201,8 +201,8 @@ void ABVWeaponBase::BuildRifleSilhouette(bool bCompact, bool bIsShotgun, bool bI
 		FVector((ReceiverLen + HandguardLen * 0.6f) / 100.0f, 0.02f, 0.012f), true);
 	MakePart(TEXT("Part_FrontSight"), Cube, FVector(GX + HandguardLen * 0.42f, 0.0f, 8.0f), FRotator::ZeroRotator,
 		FVector(0.014f, 0.008f, 0.045f), true);
-	MakePart(TEXT("Part_Stock"), Cube, FVector(-ReceiverLen * 0.5f - 10.0f, 0.0f, -1.5f),
-		FRotator(6.0f, 0.0f, 0.0f), FVector(0.22f, 0.05f, 0.08f), false);
+	MakePart(TEXT("Part_Stock"), Cube, FVector(-ReceiverLen * 0.5f - 6.0f, 0.0f, -1.5f),
+		FRotator(6.0f, 0.0f, 0.0f), FVector(0.16f, 0.05f, 0.075f), false); // HOTFIX 022: shorter stock, clear of the camera
 	MakePart(TEXT("Part_Grip"), Cube, FVector(-ReceiverLen * 0.32f, 0.0f, -8.0f),
 		FRotator(-18.0f, 0.0f, 0.0f), FVector(0.04f, 0.045f, 0.11f), false);
 	MakePart(TEXT("Part_Magazine"), Cube, FVector(ReceiverLen * 0.18f, 0.0f, -10.0f),

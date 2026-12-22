@@ -163,6 +163,7 @@ private:
 	bool bInstancesInitialized = false;
 	bool bTriggerHeld = false;
 	bool bAimingInput = false;
+	float AimBlendAmount = 0.0f; // HOTFIX 022: hip->ADS viewmodel blend
 	bool bAttachedToCamera = false;
 	float NextFireWorldTime = 0.0f;
 	int32 FireEventCounter = 0;

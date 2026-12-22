@@ -991,8 +991,17 @@ void UBVWeaponComponent::UpdateViewmodelTransform(float DeltaTime)
 	SwayOffset = FMath::VInterpTo(SwayOffset, FVector::ZeroVector, DeltaTime, 6.0f);
 
 	UBVWeaponDefinition* Definition = CurrentDefinition.Get();
-	CurrentWeaponActor->SetActorRelativeLocation(Definition->ViewmodelLocation + RecoilOffset + SwayOffset);
-	CurrentWeaponActor->SetActorRelativeRotation(Definition->ViewmodelRotation + FRotator(SwayOffset.Z * 1.5f + RecoilPitchDegrees, SwayOffset.Y * 1.5f, 0.0f));
+
+	// HOTFIX 022: ADS recentres the viewmodel on the sight line
+	// (sights at local Z +8 rifles / +5 pistols) and damps sway.
+	AimBlendAmount = FMath::FInterpTo(AimBlendAmount, bAimingInput ? 1.0f : 0.0f, DeltaTime, 14.0f);
+	const float SightLineZ = (Definition->Category == EBVWeaponCategory::Pistol) ? -5.0f : -8.0f;
+	const FVector AdsLocation(Definition->ViewmodelLocation.X, 0.0f, SightLineZ);
+	const FVector BaseLocation = FMath::Lerp(Definition->ViewmodelLocation, AdsLocation, AimBlendAmount);
+	const FVector EffectiveSway = SwayOffset * (1.0f - 0.85f * AimBlendAmount);
+
+	CurrentWeaponActor->SetActorRelativeLocation(BaseLocation + RecoilOffset + EffectiveSway);
+	CurrentWeaponActor->SetActorRelativeRotation(Definition->ViewmodelRotation + FRotator(EffectiveSway.Z * 1.5f + RecoilPitchDegrees, EffectiveSway.Y * 1.5f, 0.0f));
 }
 
 void UBVWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)

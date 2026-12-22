@@ -101,7 +101,7 @@ public:
 	TSoftObjectPtr<USoundBase> ImpactSound;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "BV|Weapon|Assets")
-	FVector ViewmodelLocation = FVector(24.0f, -16.0f, -18.0f);
+	FVector ViewmodelLocation = FVector(38.0f, 16.0f, -17.0f); // HOTFIX 022: hipfire lower-right; whole silhouette ahead of the camera
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "BV|Weapon|Assets")
 	FRotator ViewmodelRotation = FRotator::ZeroRotator;

@@ -372,6 +372,8 @@ def build_weapons(mode):
             "supports_semi": semi,
             "base_spread_degrees": spread,
             "normalized_damage_intensity": intensity,
+            # HOTFIX 022: hipfire viewmodel (lower-right, ahead of camera)
+            "viewmodel_location": unreal.Vector(38.0, 16.0, -17.0),
         }
 
         for field, value in fields.items():
