@@ -1,0 +1,168 @@
+{
+  "ammoType": "7.92x57",
+  "fire": {
+    "modes": [
+      "bolt"
+    ],
+    "defaultMode": "bolt",
+    "rpm": 46,
+    "burstCount": 0
+  },
+  "magazine": {
+    "size": 5,
+    "reserve": 35,
+    "chamberRound": true
+  },
+  "reload": {
+    "tactical": 3.2,
+    "empty": 3.8,
+    "perShell": 0.0,
+    "cancelable": true,
+    "chamberTime": 1.3
+  },
+  "damage": {
+    "profile": [
+      {
+        "dist": 0,
+        "dmg": 110
+      },
+      {
+        "dist": 100,
+        "dmg": 105
+      },
+      {
+        "dist": 200,
+        "dmg": 100
+      },
+      {
+        "dist": 350,
+        "dmg": 95
+      }
+    ],
+    "zoneMultipliers": {
+      "head": 2.5,
+      "neck": 2.0,
+      "chest": 1.0,
+      "abdomen": 0.9,
+      "arm": 0.7,
+      "leg": 0.7,
+      "hand": 0.5,
+      "foot": 0.5
+    },
+    "penetration": {
+      "power": 1.4,
+      "maxMaterialThickness": {
+        "wood": 0.25,
+        "metal_thin": 0.03,
+        "concrete": 0.0
+      },
+      "damageLossPerPen": 0.4
+    }
+  },
+  "ballistics": {
+    "type": "projectile",
+    "muzzleVelocity": 850,
+    "gravity": 9.81,
+    "tracerEvery": 1,
+    "pellets": 1,
+    "range": 900,
+    "zoomLevels": [
+      6,
+      8,
+      12
+    ],
+    "breathHoldTime": 4.5,
+    "breathRecoverTime": 4.0
+  },
+  "recoil": {
+    "pattern": [
+      [
+        0,
+        2.2
+      ]
+    ],
+    "randomness": 0.0,
+    "cameraRatio": 0.85,
+    "recoverySpeed": 4.0,
+    "recoverDelay": 0.15,
+    "adsMultiplier": 0.9,
+    "crouchMultiplier": 0.8,
+    "proneMultiplier": 0.6,
+    "firstShotMultiplier": 1.0
+  },
+  "spread": {
+    "hipBase": 5.0,
+    "adsBase": 0.03,
+    "movingPenalty": 3.0,
+    "sprintFirePenalty": 8.0,
+    "jumpPenalty": 10.0,
+    "perShotBloom": 0.0,
+    "maxBloom": 0.0,
+    "bloomRecovery": 4.0,
+    "crouchMultiplier": 0.7,
+    "proneMultiplier": 0.55
+  },
+  "ads": {
+    "time": 0.45,
+    "fovMultiplier": 0.167,
+    "sensitivityMultiplier": 0.45,
+    "moveSpeedMultiplier": 0.55,
+    "vignette": 0.1
+  },
+  "handling": {
+    "moveSpeedMultiplier": 0.9,
+    "sprintToFireTime": 0.3,
+    "equipTime": 0.7,
+    "unequipTime": 0.45
+  },
+  "sway": {
+    "idle": 0.7,
+    "moving": 1.4,
+    "ads": 0.5,
+    "inertia": 0.7
+  },
+  "audio": {
+    "pitch": 0.7,
+    "shotSuppressedPitch": 0.48999999999999994,
+    "kind": "sniper",
+    "volume": 1.0
+  },
+  "effects": {
+    "muzzleFlash": "sniper_flash",
+    "tracerColor": 16773808,
+    "ejectPortOffset": [
+      0.05,
+      0.05,
+      -0.1
+    ]
+  },
+  "model": {
+    "firstPerson": "assets/models/weapons/kar98.glb",
+    "proceduralFallback": "kar98",
+    "sockets": {
+      "optic": [
+        0,
+        0.115,
+        -0.12
+      ],
+      "muzzle": [
+        0,
+        0.045,
+        -0.95
+      ],
+      "underbarrel": [
+        0,
+        -0.05,
+        -0.4
+      ]
+    }
+  },
+  "attachmentsAllowed": [],
+  "animations": {
+    "inspectDuration": 2.2
+  },
+  "id": "kar98",
+  "displayName": "Kar98k",
+  "class": "sniper",
+  "slot": "primary"
+}

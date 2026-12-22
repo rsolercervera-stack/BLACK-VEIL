@@ -1,0 +1,70 @@
+{
+  "id": "mission2_casa_segura",
+  "title": "MISIÓN 2 — «CASA SEGURA»",
+  "briefing": [
+    "Mando: asalto nocturno a la casa segura. Hay CIVILES dentro — identifica antes de disparar.",
+    "Despeja la casa, recupera la intel de la caseta trasera y resiste la alarma."
+  ],
+  "weather": "night",
+  "start": { "x": 46, "z": 26, "yawDeg": 230 },
+  "timeLimitSec": 780,
+  "failIfCivilianDeaths": 0,
+  "enemies": [
+    { "tag": "house_1", "enemyId": "soldier_rifle", "weaponId": "ak47", "x": -4, "z": -2, "yawDeg": 150 },
+    { "tag": "house_2", "enemyId": "scout_smg", "weaponId": "mp5", "x": 5, "z": -6, "yawDeg": 90, "patrol": [{ "x": 5, "z": -6 }, { "x": -3, "z": 4 }] },
+    { "tag": "patio_1", "enemyId": "soldier_rifle_veteran", "weaponId": "ak47", "x": 12, "z": -14, "yawDeg": 300 }
+  ],
+  "allies": [
+    { "enemyId": "squad_rifle", "weaponId": "m4a1", "x": 40, "z": 20, "yawDeg": 230 }
+  ],
+  "civilians": [
+    { "x": -8, "z": 6, "route": [{ "x": -8, "z": 6 }, { "x": -12, "z": -4 }, { "x": -8, "z": 6 }] },
+    { "x": 7, "z": 8, "route": [{ "x": 7, "z": 8 }, { "x": 10, "z": -2 }, { "x": 7, "z": 8 }] }
+  ],
+  "objectives": [
+    {
+      "id": "approach",
+      "text": "Acércate a la casa sin disparar (hay civiles)",
+      "type": "reach", "x": 0, "z": 10, "r": 8,
+      "radio": "Ventanas con luz. Dos civiles en el patio — no dispares sin identificar.",
+      "checkpoint": { "x": 14, "z": 16, "yawDeg": 230 }
+    },
+    {
+      "id": "clear_house",
+      "text": "Despeja la casa: elimina a los 2 hostiles (¡civiles fuera!)",
+      "type": "eliminate", "count": 2, "tagPrefix": "house_",
+      "radio": "Casa despejada. La intel está en la caseta trasera.",
+      "checkpoint": { "x": 0, "z": 2, "yawDeg": 200 }
+    },
+    {
+      "id": "intel",
+      "text": "Recupera la intel en la caseta trasera (mantén 3 s) — cuidando al veterano del patio",
+      "type": "intel", "x": 12, "z": -12, "r": 5, "holdSec": 3,
+      "radio": "¡ALARMA! Refuerzos en camino. Aguanta la casa 40 s.",
+      "checkpoint": { "x": 10, "z": -8, "yawDeg": 270 }
+    },
+    {
+      "id": "holdout",
+      "text": "Resiste la alarma en la casa durante 40 s",
+      "type": "defend", "x": 0, "z": 0, "r": 22, "durationSec": 40,
+      "spawnOnStart": [
+        { "tag": "alarm_1", "enemyId": "soldier_rifle", "weaponId": "ak47", "x": -30, "z": 40, "yawDeg": 40 },
+        { "tag": "alarm_2", "enemyId": "soldier_rifle", "weaponId": "ak47", "x": 34, "z": 30, "yawDeg": 230 },
+        { "tag": "alarm_3", "enemyId": "scout_smg", "weaponId": "mp5", "x": 6, "z": -48, "yawDeg": 180 }
+      ],
+      "radio": "Último tramo: exfiltra al norte del claro.",
+      "checkpoint": { "x": 0, "z": 0, "yawDeg": 0 }
+    },
+    {
+      "id": "extract",
+      "text": "Exfiltra al punto norte del claro",
+      "type": "extract", "x": -10, "z": -70, "r": 12
+    }
+  ],
+  "debriefSuccess": [
+    "MISIÓN CUMPLIDA. Casa segura, intel en Mando y civiles a salvo. La red te lo debe."
+  ],
+  "debriefFail": [
+    "Misión fallida. Si ha muerto un civil, mando abre expediente. Si no… la alarma funcionó."
+  ]
+}

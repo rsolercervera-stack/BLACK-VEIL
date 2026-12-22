@@ -1,0 +1,172 @@
+{
+  "ammoType": "9x19",
+  "fire": {
+    "modes": [
+      "semi"
+    ],
+    "defaultMode": "semi",
+    "rpm": 360,
+    "burstCount": 0
+  },
+  "magazine": {
+    "size": 17,
+    "reserve": 68,
+    "chamberRound": true
+  },
+  "reload": {
+    "tactical": 1.5,
+    "empty": 1.9,
+    "perShell": 0.0,
+    "cancelable": true,
+    "chamberTime": 0.0
+  },
+  "damage": {
+    "profile": [
+      {
+        "dist": 0,
+        "dmg": 22
+      },
+      {
+        "dist": 10,
+        "dmg": 22
+      },
+      {
+        "dist": 25,
+        "dmg": 18
+      },
+      {
+        "dist": 50,
+        "dmg": 15
+      }
+    ],
+    "zoneMultipliers": {
+      "head": 2.5,
+      "neck": 2.0,
+      "chest": 1.0,
+      "abdomen": 0.9,
+      "arm": 0.7,
+      "leg": 0.7,
+      "hand": 0.5,
+      "foot": 0.5
+    },
+    "penetration": {
+      "power": 0.6,
+      "maxMaterialThickness": {
+        "wood": 0.06,
+        "metal_thin": 0.03,
+        "concrete": 0.0
+      },
+      "damageLossPerPen": 0.4
+    }
+  },
+  "ballistics": {
+    "type": "hitscan",
+    "muzzleVelocity": 360,
+    "gravity": 0,
+    "tracerEvery": 6,
+    "pellets": 1,
+    "range": 300
+  },
+  "recoil": {
+    "pattern": [
+      [
+        0,
+        0.85
+      ],
+      [
+        0.08,
+        0.8
+      ],
+      [
+        -0.08,
+        0.8
+      ]
+    ],
+    "randomness": 0.14,
+    "cameraRatio": 0.55,
+    "recoverySpeed": 7.0,
+    "recoverDelay": 0.08,
+    "adsMultiplier": 0.7,
+    "crouchMultiplier": 0.8,
+    "proneMultiplier": 0.6,
+    "firstShotMultiplier": 0.6
+  },
+  "spread": {
+    "hipBase": 2.2,
+    "adsBase": 0.2,
+    "movingPenalty": 2.5,
+    "sprintFirePenalty": 5.0,
+    "jumpPenalty": 6.0,
+    "perShotBloom": 0.18,
+    "maxBloom": 2.0,
+    "bloomRecovery": 4.0,
+    "crouchMultiplier": 0.7,
+    "proneMultiplier": 0.55
+  },
+  "ads": {
+    "time": 0.15,
+    "fovMultiplier": 0.88,
+    "sensitivityMultiplier": 0.8,
+    "moveSpeedMultiplier": 0.75,
+    "vignette": 0.1
+  },
+  "handling": {
+    "moveSpeedMultiplier": 1.0,
+    "sprintToFireTime": 0.15,
+    "equipTime": 0.35,
+    "unequipTime": 0.25
+  },
+  "sway": {
+    "idle": 0.4,
+    "moving": 1.0,
+    "ads": 0.2,
+    "inertia": 0.8
+  },
+  "audio": {
+    "pitch": 1.32,
+    "shotSuppressedPitch": 0.9239999999999999,
+    "kind": "pistol",
+    "volume": 1.0
+  },
+  "effects": {
+    "muzzleFlash": "pistol_flash",
+    "tracerColor": 16765562,
+    "ejectPortOffset": [
+      0.04,
+      0.04,
+      -0.08
+    ]
+  },
+  "model": {
+    "firstPerson": "assets/models/weapons/glock17.glb",
+    "proceduralFallback": "glock17",
+    "sockets": {
+      "optic": [
+        0,
+        0.085,
+        -0.08
+      ],
+      "muzzle": [
+        0,
+        0.045,
+        -0.25
+      ],
+      "underbarrel": [
+        0,
+        -0.05,
+        -0.1
+      ]
+    }
+  },
+  "attachmentsAllowed": [
+    "suppressor",
+    "ext_mag"
+  ],
+  "animations": {
+    "inspectDuration": 2.2
+  },
+  "id": "glock17",
+  "displayName": "Glock 17",
+  "class": "pistol",
+  "slot": "secondary"
+}

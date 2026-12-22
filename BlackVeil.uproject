@@ -42,6 +42,18 @@
 		{
 			"Name": "ModelingToolsEditorMode",
 			"Enabled": false
+		},
+		{
+			"Name": "Niagara",
+			"Enabled": true
+		},
+		{
+			"Name": "MetaSound",
+			"Enabled": true
+		},
+		{
+			"Name": "CommonUI",
+			"Enabled": true
 		}
 	],
 	"SupportedTargetPlatforms": [

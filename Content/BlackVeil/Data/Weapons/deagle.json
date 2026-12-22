@@ -1,0 +1,167 @@
+{
+  "ammoType": ".50AE",
+  "fire": {
+    "modes": [
+      "semi"
+    ],
+    "defaultMode": "semi",
+    "rpm": 240,
+    "burstCount": 0
+  },
+  "magazine": {
+    "size": 7,
+    "reserve": 35,
+    "chamberRound": true
+  },
+  "reload": {
+    "tactical": 1.8,
+    "empty": 2.3,
+    "perShell": 0.0,
+    "cancelable": true,
+    "chamberTime": 0.0
+  },
+  "damage": {
+    "profile": [
+      {
+        "dist": 0,
+        "dmg": 55
+      },
+      {
+        "dist": 15,
+        "dmg": 55
+      },
+      {
+        "dist": 40,
+        "dmg": 48
+      },
+      {
+        "dist": 80,
+        "dmg": 40
+      }
+    ],
+    "zoneMultipliers": {
+      "head": 2.5,
+      "neck": 2.0,
+      "chest": 1.0,
+      "abdomen": 0.9,
+      "arm": 0.7,
+      "leg": 0.7,
+      "hand": 0.5,
+      "foot": 0.5
+    },
+    "penetration": {
+      "power": 0.9,
+      "maxMaterialThickness": {
+        "wood": 0.1,
+        "metal_thin": 0.03,
+        "concrete": 0.0
+      },
+      "damageLossPerPen": 0.4
+    }
+  },
+  "ballistics": {
+    "type": "hitscan",
+    "muzzleVelocity": 470,
+    "gravity": 0,
+    "tracerEvery": 3,
+    "pellets": 1,
+    "range": 320
+  },
+  "recoil": {
+    "pattern": [
+      [
+        0,
+        1.9
+      ],
+      [
+        0.15,
+        1.7
+      ]
+    ],
+    "randomness": 0.1,
+    "cameraRatio": 0.7,
+    "recoverySpeed": 5.0,
+    "recoverDelay": 0.08,
+    "adsMultiplier": 0.8,
+    "crouchMultiplier": 0.8,
+    "proneMultiplier": 0.6,
+    "firstShotMultiplier": 1.0
+  },
+  "spread": {
+    "hipBase": 2.6,
+    "adsBase": 0.18,
+    "movingPenalty": 2.5,
+    "sprintFirePenalty": 5.0,
+    "jumpPenalty": 6.0,
+    "perShotBloom": 0.25,
+    "maxBloom": 2.5,
+    "bloomRecovery": 4.0,
+    "crouchMultiplier": 0.7,
+    "proneMultiplier": 0.55
+  },
+  "ads": {
+    "time": 0.2,
+    "fovMultiplier": 0.86,
+    "sensitivityMultiplier": 0.8,
+    "moveSpeedMultiplier": 0.75,
+    "vignette": 0.1
+  },
+  "handling": {
+    "moveSpeedMultiplier": 0.98,
+    "sprintToFireTime": 0.2,
+    "equipTime": 0.45,
+    "unequipTime": 0.3
+  },
+  "sway": {
+    "idle": 0.4,
+    "moving": 1.0,
+    "ads": 0.2,
+    "inertia": 0.8
+  },
+  "audio": {
+    "pitch": 0.95,
+    "shotSuppressedPitch": 0.6649999999999999,
+    "kind": "pistol_heavy",
+    "volume": 1.0
+  },
+  "effects": {
+    "muzzleFlash": "pistol_flash",
+    "tracerColor": 16761466,
+    "ejectPortOffset": [
+      0.045,
+      0.045,
+      -0.08
+    ]
+  },
+  "model": {
+    "firstPerson": "assets/models/weapons/deagle.glb",
+    "proceduralFallback": "deagle",
+    "sockets": {
+      "optic": [
+        0,
+        0.09,
+        -0.08
+      ],
+      "muzzle": [
+        0,
+        0.05,
+        -0.3
+      ],
+      "underbarrel": [
+        0,
+        -0.05,
+        -0.12
+      ]
+    }
+  },
+  "attachmentsAllowed": [
+    "ext_mag"
+  ],
+  "animations": {
+    "inspectDuration": 2.2
+  },
+  "id": "deagle",
+  "displayName": "Desert Eagle",
+  "class": "pistol",
+  "slot": "secondary"
+}
