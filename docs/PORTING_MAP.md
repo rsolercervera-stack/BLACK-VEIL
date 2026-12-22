@@ -14,13 +14,13 @@
   1. `BlackVeil.uproject` (raíz) — el juego UE5 C++ original, UE **5.4**, módulos
      `BlackVeil` (Runtime) + `BlackVeilEditor`, 49 cabeceras / 40 `.cpp`, herramientas
      Python de editor, validador estático y scripts de build en `Tools/Build`.
-  2. `forest-map/` — el prototipo web Three.js (V3 completa: mundo 1 km², armas
+  2. `legacy-web/` — el prototipo web Three.js (V3 completa: mundo 1 km², armas
      data-driven, bots, campañas Bosque/Casa Segura), que actuó como referencia de diseño.
 - **Decisión U0: el portado se hace evolucionando `BlackVeil.uproject`** (no se crea un
   proyecto paralelo `BlackVeilUE`): duplicar proyecto tiraría ~90 ficheros C++ ya
   escritos contra 5.4 (daño localizado, reacciones, IA base, misiones, settings, HUD).
   El nombre de proyecto `[NOMBRE_PROYECTO]` = **`BlackVeil`**.
-- La web **no se mueve todavía**: queda en `forest-map/` como referencia hasta que el
+- La web **no se mueve todavía**: queda en `legacy-web/` como referencia hasta que el
   proyecto UE compile en el PC del propietario. Moverla a `/legacy-web` es la decisión
   nº1 pendiente de OK (§11).
 - En U0 ya se ha portado la **capa de datos completa** (19 JSON: 11 armas, 5 attachments,
@@ -45,7 +45,7 @@ El informe del PC objetivo (i5-14400F · RTX 5060 · 16 GB · Win11 AtlasOS) est
 `Documentation/ENVIRONMENT_REPORT.md`. La comprobación real la hace
 `Scripts\CheckEnvironment.ps1` (§9).
 
-## 3. Auditoría del prototipo web (`forest-map/`)
+## 3. Auditoría del prototipo web (`legacy-web/`)
 
 | Módulo web | Responsabilidad | Datos/diseño que se conserva |
 |---|---|---|
@@ -120,7 +120,7 @@ Enemies.json                                                                (1)
 Missions/  mission1.json (Bosque) · mission2.json (Casa Segura)              (2)
 ```
 
-- El esquema web (`forest-map/src/config/weapons/_schema.json` + validador TS) **no** se
+- El esquema web (`legacy-web/src/config/weapons/_schema.json` + validador TS) **no** se
   copia: en UE la validación la hace el cargador C++ (U1) campo a campo.
 - Mapeo previsto (U1/U2): cada JSON → struct intermedia `FBVWeaponJson` (FJsonObjectConverter)
   → validación (campos obligatorios, rangos) → `UBVWeaponDefinition` (DataAsset generado
@@ -213,7 +213,7 @@ assets con los Python de `Tools\Editor` vía `UnrealEditor-Cmd` (una vez compile
 ## 11. Decisiones que necesitan tu OK antes de U1
 
 1. **Mover la web a `/legacy-web`**: recomendado al cerrar la primera compilación UE
-   verde (paso 5 de §10), no antes — hasta entonces `forest-map/` sigue siendo la
+   verde (paso 5 de §10), no antes — hasta entonces `legacy-web/` sigue siendo la
    referencia viva. Si lo quieres ya, se hace con `git mv` en un commit dedicado.
 2. **Proyecto único `BlackVeil`** (este U0) frente a proyecto nuevo paralelo: recomendado
    único (justificado en §1). El andamiaje web no se toca salvo esa mudanza.
@@ -238,7 +238,7 @@ assets con los Python de `Tools\Editor` vía `UnrealEditor-Cmd` (una vez compile
 
 ## 13. Decisiones cerradas (OK del propietario, tras U0)
 
-1. **`/legacy-web`**: mover `forest-map/` **después** de la primera compilación verde
+1. **`/legacy-web`**: mover `legacy-web/` **después** de la primera compilación verde
    en el PC del propietario (`Scripts\Build.ps1` exit 0). Hasta entonces sigue en su sitio.
 2. **Proyecto único**: se evoluciona `BlackVeil.uproject` (confirmado). Nada de proyecto paralelo.
 3. **Scripts 5.4**: `Tools/Build/BuildEditor.ps1` y `BuildGame.ps1` ahora buscan **UE 5.4 primero** (hecho en U1).
