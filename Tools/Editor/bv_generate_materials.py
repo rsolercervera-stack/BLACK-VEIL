@@ -13,6 +13,8 @@ import datetime
 import hashlib
 import json
 import os
+import struct
+import zlib
 import unreal
 
 ROOT = "/Game/BlackVeil"
@@ -94,6 +96,42 @@ def import_texture_file(src_path, dest_name, is_normal):
     safe_call("configure texture " + dest_name, configure)
     log("TEXTURE_IMPORTED=" + path)
     return tex
+
+
+FLAT_NORMAL_NAME = "T_BV_FlatNormal"
+
+
+def _write_flat_normal_png(path):
+    """4x4 RGB (128,128,255) PNG via stdlib only (no PIL in editor python)."""
+    width = height = 4
+    raw = b"".join(b"\x00" + bytes((128, 128, 255)) * width for _ in range(height))
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+
+    png = b"\x89PNG\r\n\x1a\n"
+    png += chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(raw))
+    png += chunk(b"IEND", b"")
+    with open(path, "wb") as handle:
+        handle.write(png)
+
+
+def ensure_flat_normal_texture():
+    """Neutral normal texture (128,128,255 / TC_NORMALMAP).
+
+    HOTFIX 022: a Normal sampler with NO default texture fails material
+    compilation ("Sampler type is Normal, should be Color for
+    DefaultTexture"). Every NormalMap parameter gets this as its
+    default texture; instances still override it with real maps."""
+    existing = EAL.load_asset(TEX_DIR + "/" + FLAT_NORMAL_NAME)
+    if existing is not None:
+        return existing
+    src = project_path("Tools", "Assets", "Generated", "Textures", "bv_flat_normal.png")
+    os.makedirs(os.path.dirname(src), exist_ok=True)
+    _write_flat_normal_png(src)
+    return import_texture_file(src, FLAT_NORMAL_NAME, True)
 
 
 def import_all_textures():
@@ -236,6 +274,8 @@ def constant3(material, rgb, x, y):
 def texture_param(material, name, texture, x, y, normal=False):
     node = expr(material, unreal.MaterialExpressionTextureSampleParameter2D, x, y)
     set_param_name(node, name)
+    if normal and texture is None:
+        texture = ensure_flat_normal_texture()  # HOTFIX 022: valid TC_NORMALMAP default
     if texture is not None:
         node.set_editor_property("texture", texture)
     if normal:

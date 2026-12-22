@@ -2,6 +2,32 @@
 
 Formato: cambios reales por versión (sin fechas de finalización falsas). Las entradas describen código presente en el repositorio; la compilación UE se anota aparte cuando exista.
 
+## [Sin publicar] — HOTFIX 022 (2026-12-21): input al entrar a partida, viewmodel FP y sampler de normales
+
+El juego ya compilaba y arrancaba L_TrainingRange con el menu de teclado funcionando, pero al entrar el PlayerController mantenia el input en modo UI y las armas se veian como bloques.
+
+### A) Foco de entrada (critico)
+
+`RequestTravelToMap` retiraba los widgets del menu pero nunca restauraba el modo de entrada ni limpiaba `SetIgnoreMove/LookInput(true)` de `ShowMainMenu`, y el `BeginPlay` del mundo destino (partida tras viaje, menu omitido) tampoco llamaba a `EnterGameplayMode`. Resultado: WASD/raton/disparo bloqueados.
+
+- `BeginPlay`: si no se muestra el menu principal (inicio directo, PIE, post-viaje), `EnterGameplayMode()` inmediato (GameOnly, cursor oculto, ignore-input limpio, HUD visible).
+- `RequestTravelToMap`: al pulsar Jugar/Lab/Training, `FInputModeGameOnly` + cursor oculto + ignore-input limpio al instante (la pantalla de carga es HitTestInvisible); eliminados los `SetIgnore(true)` de la cuenta atras del viaje.
+- Nuevo `ABVPlayerController::OnPossess`: poseer fuera de menus = input de gameplay (cubre el orden BeginPlay/possess en PIE). El registro del MappingContext ya existia en `SetupPlayerInputComponent` del personaje con prioridad 0 y poseer lo dispara.
+
+### B) Viewmodel FP
+
+- Default `ViewmodelLocation` (24,-16,-18) -> **(38,+16,-17)**: lado derecho inferior y silueta completa delante de la camara (antes el stock quedaba a -9 cm, detras del near plane, y el arma a la izquierda tapando el centro).
+- `UpdateViewmodelTransform`: nuevo blend ADS (`AimBlendAmount`) que recentra el arma en la linea de mira (Y->0, Z=-8 fusiles / -5 pistolas) y amortigua el sway al apuntar. Receiver mas fino (0.058x0.078) y stock mas corto.
+- `bv_generate_data_assets.py` escribe `viewmodel_location` explicitamente: los DA existentes conservan el valor horneado hasta regenerarlos.
+
+### C) Material maestro (sampler de normales)
+
+`M_BV_MasterSurface` fallaba con "Sampler type is Normal, should be Color for DefaultTexture": el parametro NormalMap tenia sampler Normal **sin textura por defecto**.
+
+- `bv_generate_materials.py`: `ensure_flat_normal_texture()` crea/importa una textura normal neutra (128,128,255, TC_NORMALMAP, sRGB off) y `texture_param` la asigna como default de todo parametro de normales sin textura.
+- Nuevo `Tools/Editor/bv_repair_material_samplers.py`: repara los masters ya generados **in situ** (asigna la textura plana + SAMPLERTYPE_NORMAL al parametro NormalMap, recompila y guarda) sin tocar las instancias MI.
+- **Validador:** +1 check (default de normal neutra + script presente). Total 90 -> 91.
+
 ## [Sin publicar] — HOTFIX 021 (2026-12-21): comentario a mitad de sentencia en BVSettingsWidget (C2660/C2146)
 
 Ultimo error de compilacion del propietario: `MakeLabel` "no acepta 3 argumentos" y cascada de sintaxis en la linea siguiente. Causa: el propio HOTFIX 020 inserto el comentario `// HOTFIX 020: ...` **entre** `ScalabilityNames[i]` y el resto de argumentos; todo lo demas de la linea (incluidos `, 14, ...` y el `);` de cierre) quedo comentado. Corregido moviendo el comentario al final de la sentencia, tras el `);`. La llamada vuelve a tener sus 8 argumentos (`Page, Name, Text, FontSize, Color, X, Y, Width`) segun la firma real de `MakeLabel`. Auditoria del modulo: ningun otro comentario HOTFIX estaba a mitad de sentencia.

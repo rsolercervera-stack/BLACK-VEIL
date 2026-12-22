@@ -196,3 +196,12 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
   la sentencia; validador con guardia anti-resto-comentado (90 checks).
   Pendiente solo la confirmacion recompilando en el PC y la primera build
   completa (enlace/cook).
+
+- **HOTFIX 022 (input/viewmodel/materiales):** al entrar a partida desde el
+  menu el input quedaba en UIOnly con ignore-input (viaje sin restaurar modo
+  y BeginPlay sin EnterGameplayMode); corregido en BeginPlay, viaje y
+  OnPossess. Viewmodel FP recolocado (hipfire abajo-derecha, ADS alineado a
+  la mira; regenerar DAs para aplicar el nuevo offset). Master de superficie
+  reparado en origen (default de normal neutra TC_NORMALMAP) y con script
+  in-place `bv_repair_material_samplers.py` para los .uasset existentes.
+  Validador 90 -> 91 checks. Pendiente de confirmacion jugando en el PC.

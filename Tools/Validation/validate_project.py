@@ -495,6 +495,13 @@ def check_cpp_umg_unity():
             if before.count('(') - before.count(')') > 0 and ');' in after:
                 bad_midcomment.append("%s:%d" % (rel, lineno))
     check(not bad_midcomment, "Sin comentarios // a mitad de sentencia: %s" % bad_midcomment)
+    # HOTFIX 022C: normal-sampler defaults must exist (flat normal texture)
+    # in the generator, and the in-place repair script must be present.
+    gen_code = read_text(ROOT / "Tools" / "Editor" / "bv_generate_materials.py") \
+        if (ROOT / "Tools" / "Editor" / "bv_generate_materials.py").exists() else ""
+    repair_ok = (ROOT / "Tools" / "Editor" / "bv_repair_material_samplers.py").exists()
+    check("ensure_flat_normal_texture" in gen_code and repair_ok,
+          "Materiales: default de normal neutra en el generador y script de reparacion presente")
 
 
 def check_build_files():
