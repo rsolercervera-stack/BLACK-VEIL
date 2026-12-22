@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Components/CheckBox.h" // ECheckBoxState in handler declarations (HOTFIX 016)
+#include "Components/CheckBox.h" // UCheckBox members (HOTFIX 020: delegate signature is bool, not ECheckBoxState)
 #include "Components/ComboBoxString.h" // ESelectInfo::Type in handler declarations (HOTFIX 016)
 #include "Settings/BVGameSettings.h"
 #include "BVSettingsWidget.generated.h"
@@ -263,15 +263,15 @@ private:
 	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
 	void OnEffectsVolumeChanged(float Value);
 	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
-	void OnVSyncChanged(ECheckBoxState State);
+	void OnVSyncChanged(bool bIsChecked); // HOTFIX 020: UE 5.4.4 OnCheckStateChanged passes bool
 	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
-	void OnInvertYChanged(ECheckBoxState State);
+	void OnInvertYChanged(bool bIsChecked); // HOTFIX 020: UE 5.4.4 OnCheckStateChanged passes bool
 	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
-	void OnHeadBobChanged(ECheckBoxState State);
+	void OnHeadBobChanged(bool bIsChecked); // HOTFIX 020: UE 5.4.4 OnCheckStateChanged passes bool
 	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
-	void OnShakeChanged(ECheckBoxState State);
+	void OnShakeChanged(bool bIsChecked); // HOTFIX 020: UE 5.4.4 OnCheckStateChanged passes bool
 	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
-	void OnReduceShakeChanged(ECheckBoxState State);
+	void OnReduceShakeChanged(bool bIsChecked); // HOTFIX 020: UE 5.4.4 OnCheckStateChanged passes bool
 	UFUNCTION() // HOTFIX 019: required for AddDynamic (dynamic multicast delegates)
-	void OnFpsCounterChanged(ECheckBoxState State);
+	void OnFpsCounterChanged(bool bIsChecked); // HOTFIX 020: UE 5.4.4 OnCheckStateChanged passes bool
 };

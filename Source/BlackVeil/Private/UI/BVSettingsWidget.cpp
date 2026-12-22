@@ -287,7 +287,8 @@ UComboBoxString* UBVSettingsWidget::MakeRowCombo(UCanvasPanel* Parent, const TCH
 {
 	UComboBoxString* Combo = WidgetTree->ConstructWidget<UComboBoxString>(UComboBoxString::StaticClass(), FName(Name));
 	Parent->AddChildToCanvas(Combo);
-	Combo->IsFocusable = true; // HOTFIX 019: no SetIsFocusable on UButton/UCheckBox/UComboBoxString/USlider in 5.4.4
+	// HOTFIX 020: no IsFocusable assignment on the combo (C2659 in UE 5.4.4);
+	// child-control focus is left to UMG defaults, panel focus is UserWidget-level.
 	BVSettingsWidgetPrivate::ConfigureSlot(Combo, FVector2D(X, Y), FVector2D(Width, 32.0f));
 	return Combo;
 }
@@ -415,7 +416,7 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 			const float ComboX = bLeftColumn ? 214.0f : 602.0f;
 			const int32 Row = bLeftColumn ? i : i - 5;
 			const float Y = 366.0f + Row * 34.0f;
-			MakeLabel(Page, *FString::Printf(TEXT("BVScalLabel%d"), i), ScalabilityNames[i], 14, BVSettingsWidgetPrivate::BvOffWhite, LabelX, Y + 4.0f, 190.0f);
+			MakeLabel(Page, *FString::Printf(TEXT("BVScalLabel%d"), i), BVSettingsWidgetPrivate::ScalabilityNames[i] // HOTFIX 020: defined in the named namespace (019), 14, BVSettingsWidgetPrivate::BvOffWhite, LabelX, Y + 4.0f, 190.0f);
 			UComboBoxString* Combo = MakeRowCombo(Page, *FString::Printf(TEXT("BVScalCombo%d"), i), ComboX, Y, 150.0f);
 			Combo->AddOption(TEXT("AUTO"));
 			Combo->AddOption(TEXT("BAJO"));
@@ -1168,50 +1169,50 @@ void UBVSettingsWidget::OnEffectsVolumeChanged(float Value)
 	}
 }
 
-void UBVSettingsWidget::OnVSyncChanged(ECheckBoxState State)
+void UBVSettingsWidget::OnVSyncChanged(bool bIsChecked)
 {
 	if (!bRefreshing)
 	{
-		WorkingCopy.bVSync = (State == ECheckBoxState::Checked);
+		WorkingCopy.bVSync = bIsChecked;
 	}
 }
 
-void UBVSettingsWidget::OnInvertYChanged(ECheckBoxState State)
+void UBVSettingsWidget::OnInvertYChanged(bool bIsChecked)
 {
 	if (!bRefreshing)
 	{
-		WorkingCopy.bInvertLookPitch = (State == ECheckBoxState::Checked);
+		WorkingCopy.bInvertLookPitch = bIsChecked;
 	}
 }
 
-void UBVSettingsWidget::OnHeadBobChanged(ECheckBoxState State)
+void UBVSettingsWidget::OnHeadBobChanged(bool bIsChecked)
 {
 	if (!bRefreshing)
 	{
-		WorkingCopy.bEnableHeadBob = (State == ECheckBoxState::Checked);
+		WorkingCopy.bEnableHeadBob = bIsChecked;
 	}
 }
 
-void UBVSettingsWidget::OnShakeChanged(ECheckBoxState State)
+void UBVSettingsWidget::OnShakeChanged(bool bIsChecked)
 {
 	if (!bRefreshing)
 	{
-		WorkingCopy.bEnableCameraShake = (State == ECheckBoxState::Checked);
+		WorkingCopy.bEnableCameraShake = bIsChecked;
 	}
 }
 
-void UBVSettingsWidget::OnReduceShakeChanged(ECheckBoxState State)
+void UBVSettingsWidget::OnReduceShakeChanged(bool bIsChecked)
 {
 	if (!bRefreshing)
 	{
-		WorkingCopy.bReduceShake = (State == ECheckBoxState::Checked);
+		WorkingCopy.bReduceShake = bIsChecked;
 	}
 }
 
-void UBVSettingsWidget::OnFpsCounterChanged(ECheckBoxState State)
+void UBVSettingsWidget::OnFpsCounterChanged(bool bIsChecked)
 {
 	if (!bRefreshing)
 	{
-		WorkingCopy.bShowFpsCounter = (State == ECheckBoxState::Checked);
+		WorkingCopy.bShowFpsCounter = bIsChecked;
 	}
 }
