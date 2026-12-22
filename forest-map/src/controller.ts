@@ -28,9 +28,18 @@ export interface CombatToggles {
   botsEnabled: boolean;
 }
 
+export interface CivilianEntry {
+  ch: Character;
+  route: Array<{ x: number; z: number }>;
+  idx: number;
+  speed: number;
+}
+
 export class CombatController {
   bots: Bot[] = [];
-  civilians: Character[] = [];
+  civilians: CivilianEntry[] = [];
+  /** Mission-spawned bots by tag (campaign engine). */
+  missionBots = new Map<string, Bot>();
   health: PlayerHealth = { value: 100, max: 100, dead: false, regenTimer: 0 };
   toggles: CombatToggles = { blood: true, gore: false, ragdoll: true, botsEnabled: true };
   deaths = 0;
@@ -129,6 +138,41 @@ export class CombatController {
     this.health.dead = false;
   }
 
+  /** Generic bot spawn (campaign engine + default roster). */
+  spawnBot(o: {
+    role: 'hostile' | 'ally'; enemyId: string; weaponId: string;
+    x: number; z: number; yawDeg: number;
+    patrol?: Array<{ x: number; z: number }>; tag?: string;
+    initialState?: Bot['state'];
+  }): Bot {
+    const defs = loadWeaponDefs();
+    const byId = new Map(defs.map((d) => [d.id, d]));
+    const wdef = byId.get(o.weaponId) ?? defs[0]!;
+    const bot = new Bot(this.scene, {
+      role: o.role, x: o.x, z: o.z, yaw: (o.yawDeg * Math.PI) / 180,
+      enemyId: o.enemyId, weaponDef: wdef, patrol: o.patrol,
+      initialState: o.initialState,
+      characterOpts: o.role === 'ally'
+        ? { uniform: 0x3d4a55, vest: 0x22282e, helmet: 0x2c3844 }
+        : o.enemyId.includes('veteran') ? { uniform: 0x55503e, vest: 0x33302a, helmet: 0x4a4436 } : {},
+    });
+    bot.onShoot = (b, from) => { this.onBotShot?.(b, from); };
+    this.bots.push(bot);
+    if (o.tag) this.missionBots.set(o.tag, bot);
+    return bot;
+  }
+
+  /** Civilian character with a looping waypoint route (engine-driven). */
+  spawnCivilian(x: number, z: number, route: Array<{ x: number; z: number }>): CivilianEntry {
+    const ch = new Character(`civ-${this.civilians.length}`, 'civilian', this.scene, {
+      civilian: true, uniform: 0x6b5a4a, vest: 0x7a6a55, skin: 0xd9b48a,
+    });
+    ch.position.set(x, 0, z);
+    const entry: CivilianEntry = { ch, route: route.length ? route : [{ x, z }], idx: 0, speed: 1.6 };
+    this.civilians.push(entry);
+    return entry;
+  }
+
   /** Spawn the default training roster near the centre clearing. */
   spawnDefaultRoster(): void {
     const defs = loadWeaponDefs();
@@ -185,7 +229,31 @@ export class CombatController {
     const playerAlive = !this.health.dead;
     const pspeed = this.player.speedNow;
     for (const bot of this.bots) {
-      if (bot.role === 'hostile' || this.toggles.botsEnabled) {
+      if (bot.role === 'ally') {
+        // allies perceive and engage the nearest live hostile; with no
+        // hostile in play they idle (the campaign engine moves them
+        // while following/holding orders).
+        let target: Bot | null = null;
+        let bestD = Infinity;
+        for (const o of this.bots) {
+          if (o.role !== 'hostile' || !o.character.alive) continue;
+          const d = o.position.distanceTo(bot.position);
+          if (d < bestD) { bestD = d; target = o; }
+        }
+        const tPos = target ? target.position.clone() : bot.position.clone();
+        bot.update(
+          dt, this.terrain, tPos, target !== null && bestD < 260,
+          (from, to, self) => this.segmentBlocked(from, to, self),
+          (dmg, zone) => {
+            if (target) {
+              const p = target.position.clone(); p.y += 1.2;
+              this.applyBotDamage(target, dmg, zone, p);
+            }
+          },
+          pspeed,
+          this.noiseEvents,
+        );
+      } else {
         bot.update(
           dt, this.terrain, playerPos, playerAlive,
           (from, to, self) => this.segmentBlocked(from, to, self),

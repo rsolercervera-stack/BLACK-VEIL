@@ -19,6 +19,9 @@ import { Atmosphere } from './effects';
 import { WeaponSystem } from './weapons';
 import { PlayerBody } from './body';
 import { CombatController } from './controller';
+import { MissionEngine, MissionDef } from './campaign/engine';
+import mission1Json from './config/missions/mission1.json';
+import mission2Json from './config/missions/mission2.json';
 
 const params = new URLSearchParams(location.search);
 const config: GameConfig = { ...DEFAULT_CONFIG };
@@ -172,6 +175,7 @@ let atmosphere: Atmosphere;
 let weapons: WeaponSystem;
 let playerBody: PlayerBody;
 let combat: CombatController;
+let engine: MissionEngine | null = null;
 let thirdPerson = false;
 let photoMode = false;
 let barkShownAt = -99;
@@ -400,10 +404,23 @@ async function init(): Promise<void> {
     if (zone === 'head' || _dmg > 2) audio.crack(d);
   };
   combat.onPlayerDeath = () => {
+    if (engine && engine.onPlayerDeath()) return; // checkpoint respawn
     hud.message('Has muerto — respawn en el sur (7)');
     combat.heal(100);
     player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg);
   };
+  // ---- Phase H: campaign engine --------------------------------------
+  engine = new MissionEngine(combat, player, terrain, {
+    message: (t, sec) => hud.message(t, sec),
+    subtitle: (t, dur) => showSubtitle(t, dur),
+    setWeather: (w) => applyWeather(w),
+    teleport: (x, z, yawDeg) => player.teleport(x, z, yawDeg),
+  });
+  try {
+    const mode = sessionStorage.getItem('bv-mode');
+    if (mode === 'mission1') engine.start(mission1Json as unknown as MissionDef);
+    else if (mode === 'mission2') engine.start(mission2Json as unknown as MissionDef);
+  } catch { /* corrupted/missing mode -> free-play (default roster) */ }
 
   hud = new Hud(terrain, props.flags, props.bombSites);
   if (SOFTWARE_RENDERER) {
@@ -584,6 +601,14 @@ async function init(): Promise<void> {
     if (ev.code === 'Digit7') { player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg); hud.message('Despliegue sur'); }
     if (ev.code === 'Digit8') { player.teleport(SPAWNS.center.x, SPAWNS.center.z, SPAWNS.center.yawDeg); hud.message('Claro de la cabaña'); }
     if (ev.code === 'Digit9') { player.teleport(SPAWNS.north.x, SPAWNS.north.z, SPAWNS.north.yawDeg); hud.message('Campamento norte'); }
+    if (ev.code === 'Comma') {
+      if (engine) engine.allyOrder = 'follow';
+      hud.message('Escuadra: seguidme (,)');
+    }
+    if (ev.code === 'Period') {
+      if (engine) engine.allyOrder = 'hold';
+      hud.message('Escuadra: mantened posiciones (.)');
+    }
     if (ev.code === 'KeyH') {
       thirdPerson = !thirdPerson;
       weapons.setViewmodelSuppressed(thirdPerson);
@@ -700,6 +725,15 @@ function animateFrame(): void {
   player.update(dt);
   weapons.update(dt, t);
   combat.update(dt);
+  engine?.update(dt);
+  {
+    const objEl = document.getElementById('objective');
+    if (objEl) {
+      const txt = engine && engine.active ? engine.objectiveText() : '';
+      objEl.style.display = txt ? 'block' : 'none';
+      if (txt) objEl.textContent = txt;
+    }
+  }
   audio.setListener(player.feet.x, player.feet.z, player.yaw);
   audio.setTension(combat.nearestHostileAwareness());
   {
