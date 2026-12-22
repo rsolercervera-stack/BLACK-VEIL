@@ -2,6 +2,39 @@
 
 Formato: cambios reales por versión (sin fechas de finalización falsas). Las entradas describen código presente en el repositorio; la compilación UE se anota aparte cuando exista.
 
+## [Sin publicar] — MEGA UPDATE 023 (2026-12-21): slice vertical tactico
+
+Transformacion del prototipo a vertical slice tactica (presentacion MW / Ready or Not) dentro de lo que permite la generacion procedural C++/Python. Bloques: A) armas tacticas + brazos FP + gunplay; B) reacciones de impacto; C) killhouse nocturno; D) HUD militar.
+
+### A) Armas tacticas, brazos FP y gunplay
+
+- Fusiles: receiver dividido upper/lower (upper metal oscuro mate), carrier/bolt y charging handle **reciprocos**, handguard segmentado con huecos de refrigeracion, dientes de rail Picatinny, anillas de flash-hider ranurado, cargador STANAG curvo de 3 segmentos, mira holo con poste y **punto rojo emisivo** (`MI_BV_RedDot`). Pistola: corredera reciproca con estrías, nervaduras de grip y miras de 3 puntos emisivos (`MI_BV_SightDot`).
+- Brazos FP: antebrazos con funda tactica de dos segmentos, manos con guante y dedos agarrando grip/handguard/apoyo. `OnlyOwnerSee=true`; al soltar el arma desaparecen (no simulan ni quedan flotando).
+- Retroceso dinamico: muelle visual corredera/bolt al disparar (viaja atras y recupera elastico), kick de camara sutil solo para el tirador local (`AddHitReaction(0.10)`, respeta el toggle de shake), flash con luz dinamica existente (4500, ~0.055 s). ADS: FOV 90 -> **75** (antes 55) con la interpolacion existente.
+
+### B) Fisicas de impacto y reacciones
+
+- **Piernas**: impactos en muslo/rodilla/pantorrilla/pie con ReducedFunction o peor entran en **fisica parcial bajo el hueso impactado** (colapso de rodilla); si la region queda incapacitada, el cuerpo cae (launch corto) al estado Incapacitated. El ragdoll completo sigue llegando si el estado global es mayor. Brazos: la perdida de grip ya soltaba el arma (cableado 017, verificado, sin cambios).
+- Impacto por superficie: flash diferenciado (chispas tensas en metal, polvo lento en hormigon/piedra, virutas calidas en madera, frio en cristal: escala, color de luz, intensidad y duracion distinta) y sonido por material (assets `S_BV_ImpactMetal/Concrete/Wood/Glass` si existen; si no, impacto general con pitch por superficie 1.5/0.75/1.05/1.8).
+
+### C) Entorno PBR / killhouse
+
+- `bv_generate_training_range.py`: blanco de acero reactivo + franja a **50 m**, 3 bidones metalicos de fisica (VOLABLES como cobertura), apron de asfalto en el puesto y margenes de grava. Iluminacion nocturna tactica: SkyLight 0.55 -> 0.18, puntos rebalanceados, **ExponentialHeightFog** (0.01, frio) y **PostProcessVolume** (exposicion -0.35, viñeta 0.4, grano 0.12; cada propiedad con safe-write).
+- La auditoria del rango exige `BV_Target_50m` y `BV_Range_NightFog`: los mapas anteriores a 023 fallan la verificacion y se regeneran solos (via temp auditado).
+- Puerta: `ABVDoorActor` implementa `IBVDamageableInterface` — **disparar la puerta la abre** (F sigue funcionando).
+- Texturas: el pipeline de 36 mapas (12 sets PolyHaven CC0 x D/N/R) ya cubre todos los sets del encargo (`bv_import_textures.py` + preferencia PH en `bv_generate_materials.py`) y se ejecuta en el PC del dueño desde su cache local; en este sandbox no existen los ficheros (segun la regla de no descargas no autorizadas). Tiling UV por superficie (1-24 segun tamaño, densidad de texel) documentado en el generador.
+
+### D) HUD militar tactico
+
+- **Barra de cargador segmentada** (una celda por bala, verde tactico, ambar al <=25%, vacias tenues) sobre el contador `30 / 120`; nuevo `UBVWeaponComponent::GetMagazineSize()`.
+- **Pictograma de postura** abajo-izquierda (muñeco que se inclina/agacha/tiende segun gait) junto al texto en español existente.
+- Hitmarker angular **blanco apagado 0.15 s** + **tick de confirmacion 2D** (pitch 1.9) via `OnHitConfirmedNative`.
+- Crosshair dinamico: **bloom por disparo** (`HeatBloom` decae en `TickComponent`) que abre el spread ~0.6 s, y **apretado en ADS** (factor 0.18 via nuevo `UBVCameraComponent::IsAiming()`).
+
+### Validacion
+
+- **Validador: 91 -> 96** (+5 guards 023). En sandbox: solo falla el conocido de 32 punteros LFS sin descargar. Sin compilacion UE en este entorno: la evidencia de compilacion/juego sigue siendo del PC del dueño (pasos en el informe de entrega).
+
 ## [Sin publicar] — HOTFIX 022 (2026-12-21): input al entrar a partida, viewmodel FP y sampler de normales
 
 El juego ya compilaba y arrancaba L_TrainingRange con el menu de teclado funcionando, pero al entrar el PlayerController mantenia el input en modo UI y las armas se veian como bloques.

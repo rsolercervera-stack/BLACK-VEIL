@@ -558,6 +558,28 @@ def check_gitignore():
         check(entry in text, ".gitignore excluye %s" % entry)
 
 
+def check_hotfix023():
+    """HOTFIX 023 regression guards: the vertical-slice blocks must stay
+    wired (leg collapse, slide reciprocation, tactical HUD, 50 m target
+    + night fog audit labels, shootable door)."""
+    print("[MEGA UPDATE 023: vertical slice táctica]")
+    base = ROOT / "Source" / "BlackVeil"
+    phys = read_text(base / "Private" / "Physics" / "BVPhysicalReactionComponent.cpp")
+    check("leg collapse" in phys, "023B: colapso de pierna con física parcial presente")
+    weapon = read_text(base / "Private" / "Weapons" / "BVWeaponBase.cpp")
+    check("RegisterReciprocatingPart" in weapon and "SlideVelocityCm" in weapon,
+          "023A: corredera/bolt recíproco presente")
+    hud = read_text(base / "Private" / "UI" / "BVHUDWidget.cpp")
+    check("RefreshMagazineSegments" in hud and "HandleHitConfirmedSound" in hud,
+          "023D: barra de cargador segmentada + sonido de hit presente")
+    rng = read_text(ROOT / "Tools" / "Editor" / "bv_generate_training_range.py")
+    check("BV_Target_50m" in rng and "BV_Range_NightFog" in rng,
+          "023C: blanco 50 m y niebla nocturna exigidos por la auditoría del rango")
+    door = read_text(base / "Public" / "Interaction" / "BVInteractableActor.h")
+    check("public IBVDamageableInterface" in door,
+          "023C: puerta disparable (IBVDamageableInterface) presente")
+
+
 def main():
     print("=" * 70)
     print("BLACK VEIL - validador estatico del proyecto")
@@ -572,6 +594,7 @@ def main():
     check_cpp_ue544_api()
     check_no_runtime_objectfinders()
     check_cpp_umg_unity()
+    check_hotfix023()
     check_build_files()
     check_config()
     check_python_scripts()

@@ -4,6 +4,14 @@ Limitaciones y problemas conocidos, con severidad y workaround. Actualizar al re
 
 ## Abiertos
 
+### [MEDIO] MEGA UPDATE 023 sin verificar en editor del dueño (pendiente de compilacion/jugado)
+
+- **Estado:** ABIERTO hasta recompilar y rejugar en el PC del dueño.
+- **Detalle:** 023A-D es codigo nuevo sin compilar en este entorno: ensamblajes procedurales de arma (mas piezas), muelle de corredera en `Tick`, colapso de pierna, sonido/HUD nuevos, niebla/exposicion del rango y puerta disparable. Riesgos concretos: includes IWYU, nombres de propiedades del `ExponentialHeightFogComponent`, y aspecto visual en FP (brazos/upgrades) que solo se juzga jugando.
+- **Workaround/procedimiento:** `git pull`, recompilar (`BuildEditor.ps1`), regenerar el rango (`bv_generate_training_range.py` modo CREATE: la auditoria exige las etiquetas 023 y reconstruye el mapa via temp), y rejugar `L_TrainingRange -game`. Las texturas reales PolyHaven se importan con `bv_import_textures.py` desde la cache local (no estan en el repo).
+- **Relacionado:** el fallback de capsula sin huesos sigue aplicando a 023B hasta importar un humanoide esqueletico (ver issue ALTO de ragdoll).
+
+
 ### [ALTO] Primera compilación UE pendiente: posibles ajustes de API por versión exacta
 
 - **Estado:** ABIERTO (sin compilar todavía en ningún entorno).
