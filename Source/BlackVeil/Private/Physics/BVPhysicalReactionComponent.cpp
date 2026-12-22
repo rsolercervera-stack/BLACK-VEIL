@@ -142,6 +142,34 @@ void UBVPhysicalReactionComponent::ReactToHit(const FBVHitInfo& HitInfo, EBVRegi
 		return;
 	}
 
+	// HOTFIX 023B: leg hits collapse the lower body (partial physics below
+	// the hit bone + mobility loss from the damage component) instead of an
+	// instant full ragdoll, unless the whole-body state is already major.
+	const bool bIsLegRegion =
+		HitInfo.Region == EBVBodyRegion::ThighLeft || HitInfo.Region == EBVBodyRegion::ThighRight
+		|| HitInfo.Region == EBVBodyRegion::KneeLeft || HitInfo.Region == EBVBodyRegion::KneeRight
+		|| HitInfo.Region == EBVBodyRegion::LowerLegLeft || HitInfo.Region == EBVBodyRegion::LowerLegRight
+		|| HitInfo.Region == EBVBodyRegion::FootLeft || HitInfo.Region == EBVBodyRegion::FootRight;
+	const bool bGlobalMajor = ResultingGlobalState == EBVBodyGlobalState::Incapacitated
+		|| ResultingGlobalState == EBVBodyGlobalState::Unconscious
+		|| ResultingGlobalState == EBVBodyGlobalState::Dead;
+	if (bIsLegRegion && !bGlobalMajor && !HitInfo.BoneName.IsNone()
+		&& ResultingRegionState >= EBVRegionState::ReducedFunction)
+	{
+		const bool bLegIncapacitated = ResultingRegionState == EBVRegionState::Incapacitated
+			|| ResultingRegionState == EBVRegionState::Unavailable;
+		EnterPartialPhysics(HitInfo.BoneName, bLegIncapacitated ? 2.5f : 1.4f);
+		if (bLegIncapacitated && OwnerCharacter.IsValid())
+		{
+			const FVector Horizontal = FVector(HitInfo.HitDirection.X, HitInfo.HitDirection.Y, 0.0).GetSafeNormal();
+			OwnerCharacter->LaunchCharacter(Horizontal * 60.0f + FVector::DownVector * 50.0f, false, false);
+			SetReactionState(EBVPhysicsReactionState::Incapacitated);
+		}
+		UE_LOG(LogBVPhysics, Log, TEXT("BV leg collapse (partial physics) on %s bone=%s incapacitated=%s"),
+			*GetOwner()->GetName(), *HitInfo.BoneName.ToString(), bLegIncapacitated ? TEXT("YES") : TEXT("NO"));
+		return;
+	}
+
 	// Full ragdoll: major outcome, or an extreme hit in any profile.
 	const float Threshold = (HitInfo.ReactionProfile == EBVRealismProfile::Realistic)
 		? FMath::Min(FullRagdollIntensityThreshold, 0.75f)

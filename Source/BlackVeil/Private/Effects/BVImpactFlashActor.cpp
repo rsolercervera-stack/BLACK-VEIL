@@ -41,31 +41,44 @@ void ABVImpactFlashActor::PlayImpactFlash(const FVector& Location, const FVector
 {
 	SetActorLocation(Location + Normal.GetSafeNormal() * 2.0f, false, nullptr, ETeleportType::TeleportPhysics);
 
+	// HOTFIX 023B: per-surface feedback - tight bright sparks on metal,
+	// a slow larger dust puff on concrete/stone, warm chips on wood.
 	float Scale = 0.16f;
-	float LightIntensity = 1200.0f;
+	float LightIntensity = 850.0f;
+	float SurfaceDuration = 0.16f;
+	FLinearColor FlashColor(0.85f, 0.45f, 0.38f, 1.0f);
 	switch (Surface)
 	{
 	case EBVSurfaceType::Metal:
-		Scale = 0.10f;
+		Scale = 0.09f;
 		LightIntensity = 2000.0f;
+		SurfaceDuration = 0.08f;
+		FlashColor = FLinearColor(1.0f, 0.72f, 0.32f, 1.0f);
 		break;
 	case EBVSurfaceType::Glass:
-		Scale = 0.22f;
+		Scale = 0.20f;
 		LightIntensity = 1600.0f;
+		SurfaceDuration = 0.12f;
+		FlashColor = FLinearColor(0.75f, 0.90f, 1.0f, 1.0f);
 		break;
 	case EBVSurfaceType::Wood:
-		Scale = 0.14f;
+		Scale = 0.18f;
 		LightIntensity = 900.0f;
+		SurfaceDuration = 0.18f;
+		FlashColor = FLinearColor(0.90f, 0.68f, 0.42f, 1.0f);
 		break;
 	case EBVSurfaceType::Concrete:
 	case EBVSurfaceType::Stone:
-		Scale = 0.17f;
-		LightIntensity = 1100.0f;
+		Scale = 0.30f;
+		LightIntensity = 700.0f;
+		SurfaceDuration = 0.30f;
+		FlashColor = FLinearColor(0.78f, 0.74f, 0.68f, 1.0f);
 		break;
 	default:
 		break;
 	}
 
+	DurationSeconds = SurfaceDuration;
 	StartScale = FVector(Scale);
 	StartLightIntensity = LightIntensity;
 	RemainingSeconds = DurationSeconds;
@@ -77,6 +90,7 @@ void ABVImpactFlashActor::PlayImpactFlash(const FVector& Location, const FVector
 	}
 	if (FlashLightComponent)
 	{
+		FlashLightComponent->SetLightColor(FlashColor);
 		FlashLightComponent->SetIntensity(StartLightIntensity);
 		FlashLightComponent->SetVisibility(true);
 	}

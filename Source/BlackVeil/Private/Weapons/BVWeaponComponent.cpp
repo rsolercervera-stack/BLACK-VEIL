@@ -698,6 +698,11 @@ bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& 
 		HitInfo.SurfaceType = Surface;
 		const EBVRegionState ResultingRegionState = IBVDamageableInterface::Execute_ApplyBVHit(HitActor, HitInfo);
 		OnHitConfirmedNative.Broadcast(Hit.ImpactPoint);
+		// HOTFIX 023B: short confirmation tick so hits feel registered.
+		if (USoundBase* HitSound = ResolveSound(nullptr, TEXT("/Game/BlackVeil/Audio/S_BV_ImpactGeneral.S_BV_ImpactGeneral")))
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, HitSound, Hit.ImpactPoint, FRotator::ZeroRotator, GetBVEffectsVolume(this) * 0.4f, 1.8f);
+		}
 		SpawnImpactFlash(Hit, Surface);
 		if (bFireDiagnosticsEnabled)
 		{
@@ -710,9 +715,41 @@ bool UBVWeaponComponent::PerformTraceFire(const FVector& Origin, const FVector& 
 	{
 		OnSurfaceImpact.Broadcast(Hit.ImpactPoint, Hit.ImpactNormal, Surface);
 		SpawnImpactFlash(Hit, Surface);
-		if (USoundBase* ImpactSound = ResolveSound(CurrentDefinition->ImpactSound, TEXT("/Game/BlackVeil/Audio/S_BV_ImpactGeneral.S_BV_ImpactGeneral")))
+		// HOTFIX 023B: surface-specific impact voice. Dedicated assets
+		// (S_BV_ImpactMetal/Concrete/Wood/Glass) are used when present;
+		// otherwise the general impact is pitch-shifted per surface.
+		const TCHAR* SurfaceFallback = TEXT("/Game/BlackVeil/Audio/S_BV_ImpactGeneral.S_BV_ImpactGeneral");
+		float SurfacePitch = 1.0f;
+		switch (Surface)
 		{
-			UGameplayStatics::PlaySoundAtLocation(this, ImpactSound, Hit.ImpactPoint, FRotator::ZeroRotator, GetBVEffectsVolume(this));
+		case EBVSurfaceType::Metal:
+			SurfaceFallback = TEXT("/Game/BlackVeil/Audio/S_BV_ImpactMetal.S_BV_ImpactMetal");
+			SurfacePitch = 1.5f;
+			break;
+		case EBVSurfaceType::Concrete:
+		case EBVSurfaceType::Stone:
+			SurfaceFallback = TEXT("/Game/BlackVeil/Audio/S_BV_ImpactConcrete.S_BV_ImpactConcrete");
+			SurfacePitch = 0.75f;
+			break;
+		case EBVSurfaceType::Wood:
+			SurfaceFallback = TEXT("/Game/BlackVeil/Audio/S_BV_ImpactWood.S_BV_ImpactWood");
+			SurfacePitch = 1.05f;
+			break;
+		case EBVSurfaceType::Glass:
+			SurfaceFallback = TEXT("/Game/BlackVeil/Audio/S_BV_ImpactGlass.S_BV_ImpactGlass");
+			SurfacePitch = 1.8f;
+			break;
+		default:
+			break;
+		}
+		USoundBase* ImpactSound = ResolveSound(CurrentDefinition->ImpactSound, SurfaceFallback);
+		if (!ImpactSound)
+		{
+			ImpactSound = ResolveSound(nullptr, TEXT("/Game/BlackVeil/Audio/S_BV_ImpactGeneral.S_BV_ImpactGeneral"));
+		}
+		if (ImpactSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, ImpactSound, Hit.ImpactPoint, FRotator::ZeroRotator, GetBVEffectsVolume(this), SurfacePitch);
 		}
 		if (bFireDiagnosticsEnabled)
 		{
