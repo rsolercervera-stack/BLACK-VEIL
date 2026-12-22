@@ -20,10 +20,11 @@ function Find-EngineRoot {
     if ($env:UE_ROOT) { $paths += $env:UE_ROOT }
     if ($env:UNREAL_ENGINE_ROOT) { $paths += $env:UNREAL_ENGINE_ROOT }
     $paths += @(
-        "C:\Program Files\Epic Games\UE_5.6",
-        "C:\Program Files\Epic Games\UE_5.5",
+        # UE 5.4.x primero: el proyecto esta fijado a la linea 5.4 (decision U1).
         "C:\Program Files\Epic Games\UE_5.4",
-        "C:\Program Files\Epic Games\UE_5.3"
+        "C:\Program Files\Epic Games\UE_5.3",
+        "C:\Program Files\Epic Games\UE_5.5",
+        "C:\Program Files\Epic Games\UE_5.6"
     )
     foreach ($candidate in $paths) {
         if ($candidate -and (Test-Path (Join-Path $candidate "Engine\Build\BatchFiles\Build.bat"))) {

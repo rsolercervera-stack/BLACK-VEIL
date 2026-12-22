@@ -235,3 +235,28 @@ assets con los Python de `Tools\Editor` vía `UnrealEditor-Cmd` (una vez compile
   con mediciones antes de comprometer el pipeline de iluminación.
 - **Alcance**: U2+U5+U6+U7 es mucho contenido; se entrega por vertical slices con tu OK
   por fase, sin recortes silenciosos.
+
+## 13. Decisiones cerradas (OK del propietario, tras U0)
+
+1. **`/legacy-web`**: mover `forest-map/` **después** de la primera compilación verde
+   en el PC del propietario (`Scripts\Build.ps1` exit 0). Hasta entonces sigue en su sitio.
+2. **Proyecto único**: se evoluciona `BlackVeil.uproject` (confirmado). Nada de proyecto paralelo.
+3. **Scripts 5.4**: `Tools/Build/BuildEditor.ps1` y `BuildGame.ps1` ahora buscan **UE 5.4 primero** (hecho en U1).
+4. **Plugins por fase**: IK Rig en U2 · PCG/Water/Impostor Baker en U5 · Animation Budget
+   Allocator en U4 · StateTree solo con valor medido en 5.4.4.
+
+## 14. Registro U1 (arquitectura + marco de rendimiento) — IMPLEMENTADO SIN VALIDAR
+
+- `UBVWeaponDataSubsystem` (GameInstance): carga y valida `Content/BlackVeil/Data/**.json`
+  (armas/attachments/enemigos) con errores por archivo/campo; elemento inválido se omite y
+  el juego continúa. Comando `Data.Reload` para recarga en caliente.
+- `UBVPoolSubsystem` (World): pooling genérico de actores con reuse, `CullFarFrom` por
+  distancia (significance ligera; `USignificanceManager` tras verificar su API en 5.4.4).
+- `UBVBenchmarkSubsystem` + `ABVBenchmarkCamera`: comando `Benchmark.Run [seg] [mapa]`,
+  recorrido orbital, CSV `Saved/Benchmarks/BVBenchmark_*.csv` (avg/p50/p95/p99/min/max +
+  serie por frame) y `stat unit` al inicio/fin para draws/triángulos en log.
+- `Config/DefaultScalability.ini`: grupos @0–@4 (Bajo sin Lumen → Épico) con los
+  presupuestos del encargo. La detección HW inicial (`RunHardwareBenchmark`) queda para
+  enlazarla al primer arranque tras verificar su firma en la instalación 5.4.4 del PC.
+- **Siguiente paso del propietario**: `Scripts\Build.ps1` → si hay errores de API 5.4,
+  pegar `Tools\Logs\build-editor.log` para corregir en caliente antes de U2.

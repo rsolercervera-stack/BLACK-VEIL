@@ -73,3 +73,9 @@ Ver `KNOWN_ISSUES.md` (incluye riesgos de API a confirmar en la primera compilac
 ## Próximo objetivo recomendado
 
 Cerrar **0.0.1** con la primera compilación real en Windows (corrigiendo errores por orden de aparición) y validar 0.0.2–0.0.4 en PIE en el laboratorio, antes de importar el humanoide y validar ragdoll (0.0.7).
+
+## Migración UE 5.4.4 (U0–U1, desde el prototipo web)
+
+- **U0 (hecho)**: auditoría completa en `docs/PORTING_MAP.md`; 19 JSON de datos portados a `Content/BlackVeil/Data/`; plugins Niagara/MetaSound/CommonUI; Virtual Textures; scripts `Scripts/*.ps1`.
+- **U1 (escrito, SIN VALIDAR)**: `UBVWeaponDataSubsystem` (loader JSON + `Data.Reload`), `UBVPoolSubsystem`, benchmark CSV (`Benchmark.Run`), scalability @0–@4, scripts de build fijados a 5.4.
+- **Pendiente en el PC del propietario**: primera compilación real (`Scripts\Build.ps1`) y corrección de errores 5.4 en cadena; después, mover la web a `/legacy-web` (decisión tomada) y arrancar U2.
