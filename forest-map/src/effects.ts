@@ -18,6 +18,12 @@ export class Atmosphere {
   private moteCount = 900;
 
   private leaves!: THREE.InstancedMesh;
+  // scratch objects reused every frame (no per-frame allocation)
+  private leafM4 = new THREE.Matrix4();
+  private leafQ = new THREE.Quaternion();
+  private leafE = new THREE.Euler();
+  private leafV = new THREE.Vector3();
+  private leafS = new THREE.Vector3(1, 1, 1);
   private leafState: Array<{ x: number; y: number; z: number; vy: number; ph: number; rot: number }> = [];
 
   private rain!: THREE.Points;
@@ -140,11 +146,11 @@ export class Atmosphere {
 
     // leaves: recycle around the player, settle on the ground
     {
-      const m4 = new THREE.Matrix4();
-      const q = new THREE.Quaternion();
-      const e = new THREE.Euler();
-      const v = new THREE.Vector3();
-      const s = new THREE.Vector3(1, 1, 1);
+      const m4 = this.leafM4;
+      const q = this.leafQ;
+      const e = this.leafE;
+      const v = this.leafV;
+      const s = this.leafS;
       for (let i = 0; i < this.leafState.length; i++) {
         const lf = this.leafState[i];
         const d2 = (lf.x - player.x) ** 2 + (lf.z - player.z) ** 2;

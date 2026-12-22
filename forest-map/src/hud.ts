@@ -22,6 +22,7 @@ export class Hud {
   private msgUntil = 0;
   private fpsSmooth = 60;
   private fpsTimer = 0;
+  private drawTimer = 0;
 
   constructor(terrain: Terrain, flags: THREE.Vector3[], bombs: THREE.Vector3[]) {
     this.terrain = terrain;
@@ -114,8 +115,14 @@ export class Hud {
       this.msgUntil = 0;
     }
 
-    this.drawCompass(headingDeg);
-    this.drawMinimap(px, pz, yaw);
+    // 2D canvas redraws at 20 Hz instead of every frame (CPU saving;
+    // compass/minimap motion is unaffected at gameplay speeds)
+    this.drawTimer -= dt;
+    if (this.drawTimer <= 0) {
+      this.drawTimer = 1 / 20;
+      this.drawCompass(headingDeg);
+      this.drawMinimap(px, pz, yaw);
+    }
   }
 
   private drawCompass(headingDeg: number): void {

@@ -377,6 +377,9 @@ function mergeStaticProps(root: THREE.Group): void {
     root.add(mesh);
     mergedCount++;
   }
+  // static world: freeze local matrices (merged geometry is baked in
+  // world space; surviving meshes had their matrices updated above)
+  root.traverse((o) => { o.matrixAutoUpdate = false; });
   // eslint-disable-next-line no-console
   console.info('[BVForest] props:', sources.length, 'meshes merged into', mergedCount, 'draw calls');
 }

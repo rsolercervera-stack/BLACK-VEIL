@@ -42,13 +42,15 @@ export interface QualityPreset {
   grassDistance: number;
   lodDistance: number; // beyond this, trees swap to the cheap LOD geometry
   shadowDistance: number; // only nearer chunks cast shadows
+  farPlane: number; // camera.far (fog hides the cut at these distances)
+  anisotropy: number; // terrain detail texture anisotropy
 }
 
 export const QUALITIES: Record<QualityName, QualityPreset> = {
-  low: { label: 'Bajo', pixelRatioCap: 1, treeDensity: 0.4, grassDensity: 0.35, shadowSize: 0, bloom: false, particles: 0.4, treeDistance: 240, grassDistance: 90, lodDistance: 110, shadowDistance: 130 },
-  medium: { label: 'Medio', pixelRatioCap: 1.5, treeDensity: 0.7, grassDensity: 0.65, shadowSize: 1024, bloom: false, particles: 0.7, treeDistance: 330, grassDistance: 120, lodDistance: 150, shadowDistance: 160 },
-  high: { label: 'Alto', pixelRatioCap: 2, treeDensity: 1.0, grassDensity: 1.0, shadowSize: 2048, bloom: true, particles: 1.0, treeDistance: 450, grassDistance: 150, lodDistance: 185, shadowDistance: 185 },
-  ultra: { label: 'Ultra', pixelRatioCap: 2, treeDensity: 1.45, grassDensity: 1.5, shadowSize: 2048, bloom: true, particles: 1.6, treeDistance: 620, grassDistance: 190, lodDistance: 230, shadowDistance: 210 },
+  low: { label: 'Bajo', pixelRatioCap: 1, treeDensity: 0.4, grassDensity: 0.35, shadowSize: 0, bloom: false, particles: 0.4, treeDistance: 240, grassDistance: 90, lodDistance: 110, shadowDistance: 130, farPlane: 950, anisotropy: 1 },
+  medium: { label: 'Medio', pixelRatioCap: 1, treeDensity: 0.7, grassDensity: 0.65, shadowSize: 1024, bloom: false, particles: 0.7, treeDistance: 330, grassDistance: 120, lodDistance: 150, shadowDistance: 160, farPlane: 1250, anisotropy: 4 },
+  high: { label: 'Alto', pixelRatioCap: 1.5, treeDensity: 1.0, grassDensity: 1.0, shadowSize: 2048, bloom: true, particles: 1.0, treeDistance: 450, grassDistance: 150, lodDistance: 185, shadowDistance: 185, farPlane: 1700, anisotropy: 8 },
+  ultra: { label: 'Ultra', pixelRatioCap: 2, treeDensity: 1.45, grassDensity: 1.5, shadowSize: 2048, bloom: true, particles: 1.6, treeDistance: 620, grassDistance: 190, lodDistance: 230, shadowDistance: 210, farPlane: 2300, anisotropy: 16 },
 };
 
 export type WeatherName = 'dawn' | 'dusk' | 'overcast' | 'rain';

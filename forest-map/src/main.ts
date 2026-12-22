@@ -96,7 +96,7 @@ const skyUniforms = {
   bottomColor: { value: new THREE.Color(0x39432f) },
 };
 const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(1500, 24, 12),
+  new THREE.SphereGeometry(600, 24, 12), // inside every preset's camera.far (min 950)
   new THREE.ShaderMaterial({
     uniforms: skyUniforms,
     side: THREE.BackSide,
@@ -201,6 +201,9 @@ function applyQuality(name: QualityName): void {
   dynScale = 1;
   dynTimer = 3;
   applyPixelRatio();
+  camera.far = q.farPlane;
+  camera.updateProjectionMatrix();
+  if (terrain) terrain.setDetailAnisotropy(q.anisotropy);
   // shadows
   sun.castShadow = q.shadowSize > 0;
   if (q.shadowSize > 0) {
@@ -223,6 +226,9 @@ function applyQuality(name: QualityName): void {
   }
   requestShadowUpdate();
   if (atmosphere) atmosphere.setMoteMultiplier(q.particles);
+  // precompile programs now (menu/loading) so the first frames and
+  // first shots do not hitch on shader compilation
+  renderer.compile(scene, camera);
 }
 
 function applyWeather(name: WeatherName): void {
@@ -254,11 +260,12 @@ function applyWeather(name: WeatherName): void {
   }
 }
 
-function sunDirection(): THREE.Vector3 {
+const sunDirVec = new THREE.Vector3();
+function sunDirection(out: THREE.Vector3): THREE.Vector3 {
   const w = WEATHERS[config.weather];
   const el = THREE.MathUtils.degToRad(w.sunElevationDeg);
   const az = THREE.MathUtils.degToRad(w.sunAzimuthDeg);
-  return new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  return out.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
 }
 
 async function init(): Promise<void> {
@@ -281,6 +288,11 @@ async function init(): Promise<void> {
   await phase('LEVANTANDO ESTRUCTURAS…');
   const props = buildForestProps(terrain, config.seed);
   scene.add(props.group);
+  // static world: freeze local matrices of terrain tiles + props
+  // (vegetation chunks freeze themselves at creation; sky/player move)
+  for (const g of [terrain.mesh, props.group]) {
+    g.traverse((o) => { o.matrixAutoUpdate = false; });
+  }
 
   audio = new ForestAudio(config.seed);
 
@@ -477,7 +489,7 @@ function animateFrame(): void {
   const p = player.feet;
 
   // sun + shadow frustum follow the player (snapped to reduce shimmer)
-  const dir = sunDirection();
+  const dir = sunDirection(sunDirVec);
   const snap = 6;
   const tx = Math.round(p.x / snap) * snap;
   const tz = Math.round(p.z / snap) * snap;

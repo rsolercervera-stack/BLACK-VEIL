@@ -322,6 +322,7 @@ export class Terrain {
         geo.computeBoundingSphere();
         const tile = new THREE.Mesh(geo, this.terrainMaterial);
         tile.receiveShadow = true;
+        tile.matrixAutoUpdate = false; // baked world-space geometry, identity matrix
         tile.name = `BV_Forest_Terrain_${tx}x${ty}`;
         this.mesh.add(tile);
       }
@@ -436,6 +437,16 @@ export class Terrain {
   tickWater(t: number): void {
     if (this.streamMaterial.roughnessMap) this.streamMaterial.roughnessMap.offset.x = -t * 0.03;
     if (this.lakeMaterial.roughnessMap) this.lakeMaterial.roughnessMap.offset.x = Math.sin(t * 0.11) * 0.02;
+  }
+
+  /** Anisotropy of the ground-detail texture, per quality preset. */
+  setDetailAnisotropy(anisotropy: number): void {
+    if (!this.terrainMaterial) return;
+    const map = this.terrainMaterial.map;
+    if (map && map.anisotropy !== anisotropy) {
+      map.anisotropy = anisotropy;
+      map.needsUpdate = true;
+    }
   }
 
   setWetGround(wet: number): void {

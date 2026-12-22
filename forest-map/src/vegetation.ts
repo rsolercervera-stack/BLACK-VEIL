@@ -205,6 +205,35 @@ interface Chunk {
   fern: THREE.InstancedMesh | null; fernCount: number;
 }
 
+interface FadeUniforms { uFadeA: { value: number }; uFadeB: { value: number }; }
+
+/**
+ * Screen-door (dither) distance fade for LOD transitions: fragments
+ * fade in/out by view depth around the boundary instead of popping.
+ * 'out' materials (near LOD, grass) fade away with distance; 'in'
+ * materials (far LOD) fade in. Chains over any existing
+ * onBeforeCompile (wind) and keeps its program cache key distinct.
+ */
+function injectDistanceFade(mat: THREE.MeshStandardMaterial, uniforms: FadeUniforms, mode: 'in' | 'out'): void {
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) prevCompile(shader, renderer);
+    shader.uniforms.uBvFadeA = uniforms.uFadeA;
+    shader.uniforms.uBvFadeB = uniforms.uFadeB;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vBvViewZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvBvViewZ = -mvPosition.z;');
+    const alpha = mode === 'in'
+      ? 'smoothstep(uBvFadeA, uBvFadeB, vBvViewZ)'
+      : '(1.0 - smoothstep(uBvFadeA, uBvFadeB, vBvViewZ))';
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vBvViewZ;\nuniform float uBvFadeA;\nuniform float uBvFadeB;\nfloat bvHash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n{ float bvAlpha = ${alpha}; if (bvHash12(gl_FragCoord.xy) > bvAlpha) discard; }`);
+  };
+  mat.customProgramCacheKey = () => `${prevKey.call(mat)}|bv-fade-${mode}`;
+}
+
 export class Vegetation {
   group = new THREE.Group();
   private terrain: Terrain;
@@ -222,6 +251,9 @@ export class Vegetation {
   private stumpGeo: THREE.BufferGeometry;
   private shroomGeo: THREE.BufferGeometry;
   private chunks: Chunk[] = [];
+  /** Shared LOD cross-fade ranges (metres of view depth), set per quality. */
+  private lodUniforms: FadeUniforms = { uFadeA: { value: 170 }, uFadeB: { value: 200 } };
+  private grassUniforms: FadeUniforms = { uFadeA: { value: 142 }, uFadeB: { value: 158 } };
   stats: ScatterStats = { trees: 0, impostors: 0, grass: 0, ferns: 0, rocks: 0 };
   /** Instances in JS-visible chunks (pre-frustum estimate for the profiler). */
   visibleInstances = 0;
@@ -277,6 +309,18 @@ export class Vegetation {
     cap.translate(0, 0.2, 0);
     colorize(cap, new THREE.Color(0xa34a2c), new THREE.Color(0xbf6238), 0.15, 0.25);
     this.shroomGeo = mergeGeometries([stem, cap])!;
+
+    // LOD cross-fade via screen-door dithering (see injectDistanceFade)
+    const faded = new Set<THREE.Material>();
+    for (const kit of Object.values(this.kits)) {
+      for (const m of [kit.trunkMat, kit.canopyMat]) {
+        if (faded.has(m)) continue;
+        faded.add(m);
+        injectDistanceFade(m as THREE.MeshStandardMaterial, this.lodUniforms, 'out');
+      }
+    }
+    injectDistanceFade(this.farMat, this.lodUniforms, 'in');
+    injectDistanceFade(this.grassMat, this.grassUniforms, 'out');
   }
 
   tickWind(t: number, mult = 1): void {
@@ -299,6 +343,7 @@ export class Vegetation {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false; // instances carry world transforms; mesh sits at origin
     mesh.name = name;
     // Chunked meshes get explicit bounding spheres (set by the caller);
     // wide/global scatter stays unculled. Note: mesh.boundingBox (used
@@ -318,6 +363,11 @@ export class Vegetation {
    * when any caster toggled so the renderer can refresh shadow maps.
    */
   updateChunks(camX: number, camZ: number, q: QualityPreset, shadowsOn: boolean): void {
+    // dither cross-fade ranges (per-fragment view depth, metres)
+    this.lodUniforms.uFadeA.value = q.lodDistance - 15;
+    this.lodUniforms.uFadeB.value = q.lodDistance + 15;
+    this.grassUniforms.uFadeA.value = q.grassDistance - 8;
+    this.grassUniforms.uFadeB.value = q.grassDistance + 8;
     let dirty = false;
     let visible = 0;
     for (const chunk of this.chunks) {
@@ -325,8 +375,9 @@ export class Vegetation {
       const dz = camZ - chunk.cz;
       const dEdge = Math.max(0, Math.sqrt(dx * dx + dz * dz) - chunk.radius);
       for (const item of chunk.trees) {
-        const nearVis = dEdge < q.lodDistance;
-        const farVis = !nearVis && dEdge < q.treeDistance;
+        // overlap band: near+far both drawn, screen-door dither cross-fades
+        const nearVis = dEdge < q.lodDistance + 25;
+        const farVis = dEdge > q.lodDistance - 25 && dEdge < q.treeDistance;
         if (nearVis || farVis) visible += item.count;
         for (const mesh of item.near) {
           mesh.visible = nearVis;
@@ -342,7 +393,7 @@ export class Vegetation {
         imp.mesh.visible = true; // frustum culling handles these
         visible += imp.count;
       }
-      const grassVis = dEdge < q.grassDistance;
+      const grassVis = dEdge < q.grassDistance + 10;
       if (chunk.grass) chunk.grass.visible = grassVis;
       if (grassVis) visible += chunk.grassCount;
       if (chunk.fern) chunk.fern.visible = grassVis;

@@ -112,6 +112,13 @@ Arquitectura (HOTFIX-perf, medida con harness de escena en Node: mismo scatter):
   seguimiento del sol, al togglear casters LOD o al cambiar calidad/clima.
 - **Resolución dinámica**: si el frame time medio supera ~19 ms, la escala de render
   baja en pasos del 12 % (mínimo 55 % del cap del preset) y sube cuando hay margen.
+- **Transiciones LOD con dithering** (screen-door en shader): en una banda de ±25 m
+  alrededor de `lodDistance` se dibujan ambos LOD y el fragmento hace cross-fade por
+  profundidad; sin popping visible. La hierba se desvanece igual en su límite.
+- `camera.far` y anisotropía del terreno por preset (950–2300 m; la niebla oculta el
+  corte), caps de píxel ratio por spec (Bajo/Medio 1, Alto 1,5, Ultra 2), matrices
+  estáticas congeladas (`matrixAutoUpdate=false`), HUD a 20 Hz y `renderer.compile`
+  al cambiar de calidad para evitar tirones de shader la primera vez.
 - **Profiler con `P`** (panel de Fase 0): FPS, ms CPU y ms GPU
   (`EXT_disjoint_timer_query_webgl2` si existe), draw calls, triángulos, instancias
   visibles, escala dinámica, resolución interna/DPR, geometrías/texturas/programas en
