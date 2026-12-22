@@ -16,6 +16,7 @@ import { PlayerController } from './player';
 import { Hud } from './hud';
 import { ForestAudio } from './audio';
 import { Atmosphere } from './effects';
+import { WeaponSystem } from './weapons';
 
 const params = new URLSearchParams(location.search);
 const config: GameConfig = { ...DEFAULT_CONFIG };
@@ -28,6 +29,8 @@ if (wParam && wParam in WEATHERS) config.weather = wParam as WeatherName;
 const container = document.getElementById('app')!;
 const overlay = document.getElementById('overlay')!;
 const hudEl = document.getElementById('hud')!;
+const ammoEl = document.getElementById('ammo');
+let lastAmmoTxt = '';
 const loadingEl = document.getElementById('loading');
 
 // Visible error surface: a silent black screen is the worst failure
@@ -164,6 +167,7 @@ let player: PlayerController;
 let hud: Hud;
 let audio: ForestAudio;
 let atmosphere: Atmosphere;
+let weapons: WeaponSystem;
 let windMult = 1;
 let started = false;
 
@@ -316,6 +320,7 @@ async function init(): Promise<void> {
   );
   scene.add(camera);
   player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg);
+  weapons = new WeaponSystem(scene, camera, terrain, props.circles, props.boxes, player, audio);
 
   hud = new Hud(terrain, props.flags, props.bombSites);
   if (SOFTWARE_RENDERER) {
@@ -388,9 +393,10 @@ async function init(): Promise<void> {
       return;
     }
     if (document.pointerLockElement !== renderer.domElement) return;
-    if (ev.code === 'Digit1') { player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg); hud.message('Despliegue sur'); }
-    if (ev.code === 'Digit2') { player.teleport(SPAWNS.center.x, SPAWNS.center.z, SPAWNS.center.yawDeg); hud.message('Claro de la cabaña'); }
-    if (ev.code === 'Digit3') { player.teleport(SPAWNS.north.x, SPAWNS.north.z, SPAWNS.north.yawDeg); hud.message('Campamento norte'); }
+    // 1/2 are weapon slots now; teleports moved to 7/8/9
+    if (ev.code === 'Digit7') { player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg); hud.message('Despliegue sur'); }
+    if (ev.code === 'Digit8') { player.teleport(SPAWNS.center.x, SPAWNS.center.z, SPAWNS.center.yawDeg); hud.message('Claro de la cabaña'); }
+    if (ev.code === 'Digit9') { player.teleport(SPAWNS.north.x, SPAWNS.north.z, SPAWNS.north.yawDeg); hud.message('Campamento norte'); }
   });
 
   window.addEventListener('resize', () => {
@@ -406,7 +412,7 @@ async function init(): Promise<void> {
 
   // debug/tuning handle for the console
   (window as unknown as { BVFOREST: unknown }).BVFOREST = {
-    config, terrain, vegetation, player, audio,
+    config, terrain, vegetation, player, audio, weapons,
     setWeather: applyWeather, setQuality: applyQuality,
   };
 }
@@ -487,6 +493,7 @@ function animateFrame(): void {
   }
 
   player.update(dt);
+  weapons.update(dt, t);
   const p = player.feet;
 
   // sun + shadow frustum follow the player (snapped to reduce shimmer)
@@ -524,6 +531,13 @@ function animateFrame(): void {
   atmosphere.update(dt, t, p);
   audio.update(dt, p.x, p.z, terrain, windMult, WEATHERS[config.weather].rain);
   hud.update(dt, p.x, p.z, player.yaw, player.yawDeg(), performance.now() / 1000);
+  if (ammoEl) {
+    const txt = weapons.hudText();
+    if (txt !== lastAmmoTxt) {
+      lastAmmoTxt = txt;
+      ammoEl.textContent = txt;
+    }
+  }
 
   const q = QUALITIES[config.quality];
   const gpuTimed = gpuTimerBegin();

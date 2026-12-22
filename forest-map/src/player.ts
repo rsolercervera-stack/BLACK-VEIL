@@ -19,6 +19,7 @@ export interface PlayerEvents {
 
 const EYE_STAND = 1.62;
 const EYE_CROUCH = 1.08;
+const EYE_PRONE = 0.58;
 
 export class PlayerController {
   camera: THREE.PerspectiveCamera;
@@ -53,6 +54,22 @@ export class PlayerController {
   eyeHeight = EYE_STAND;
   speedNow = 0;
 
+  // --- Phase 4 movement state (lean / prone / slide / stamina) ---
+  lean = 0;
+  prone = false;
+  sliding = false;
+  stamina = 1;
+  sprintExhausted = false;
+  /** Weapon ADS zoom multiplier on FOV (1 = hip). Written by WeaponSystem. */
+  adsFovMult = 1;
+  /** Weapon movement-speed multiplier (1 = none). Written by WeaponSystem. */
+  moveSpeedMult = 1;
+  fovBase = 72;
+  private leanCur = 0;
+  private slideTimer = 0;
+  private staminaDelay = 0;
+  private wasCrouch = false;
+
   constructor(
     camera: THREE.PerspectiveCamera,
     dom: HTMLElement,
@@ -86,6 +103,9 @@ export class PlayerController {
         this.flashlightOn = !this.flashlightOn;
         this.flashlight.intensity = this.flashlightOn ? 120 : 0;
       }
+      if (ev.code === 'KeyX' && !this.fly && this.grounded) {
+        this.prone = !this.prone;
+      }
       if (['Space', 'ArrowUp', 'ArrowDown'].includes(ev.code)) ev.preventDefault();
     });
     window.addEventListener('keyup', (ev) => this.keys.delete(ev.code));
@@ -110,6 +130,9 @@ export class PlayerController {
     this.vy = 0;
     this.yaw = (yawDeg * Math.PI) / 180;
     this.pitch = 0;
+    this.prone = false;
+    this.sliding = false;
+    this.leanCur = 0;
     this.syncCamera(0);
   }
 
@@ -177,9 +200,48 @@ export class PlayerController {
     const k = this.keys;
     const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) + (k.has('KeyS') || k.has('ArrowDown') ? -1 : 0);
     const strafe = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) + (k.has('KeyA') || k.has('ArrowLeft') ? -1 : 0);
-    const wantCrouch = k.has('ControlLeft') || k.has('ControlRight') || k.has('KeyC') && !this.fly;
+    const wantCrouch = (k.has('ControlLeft') || k.has('ControlRight') || k.has('KeyC')) && !this.fly && !this.prone;
+    const crouchPressed = wantCrouch && !this.wasCrouch;
+    this.wasCrouch = wantCrouch;
     this.crouch = this.fly ? false : wantCrouch;
-    this.sprinting = (k.has('ShiftLeft') || k.has('ShiftRight')) && fwd > 0 && !this.crouch && !this.fly;
+    // stamina-gated sprint
+    const wantSprint = (k.has('ShiftLeft') || k.has('ShiftRight')) && fwd > 0 && !this.crouch && !this.fly && !this.prone && !this.sliding;
+    if (wantSprint && this.stamina > 0.02 && !this.sprintExhausted) {
+      this.sprinting = true;
+      this.stamina = Math.max(0, this.stamina - dt * 0.22);
+      this.staminaDelay = 0.9;
+      if (this.stamina <= 0.02) this.sprintExhausted = true;
+    } else {
+      this.sprinting = false;
+      this.staminaDelay -= dt;
+      if (this.staminaDelay <= 0) {
+        this.stamina = Math.min(1, this.stamina + dt * 0.16);
+        if (this.stamina > 0.3) this.sprintExhausted = false;
+      }
+    }
+    if (this.sprinting) this.prone = false;
+    // slide: crouch tap while sprinting on the ground
+    if (crouchPressed && this.sprinting && this.grounded && !this.fly && !this.prone && !this.sliding) {
+      const vl = Math.hypot(this.vel.x, this.vel.z) || 1;
+      this.vel.x = (this.vel.x / vl) * 9.5;
+      this.vel.z = (this.vel.z / vl) * 9.5;
+      this.sliding = true;
+      this.slideTimer = 0.55;
+      this.sprinting = false;
+    }
+    if (this.sliding) {
+      this.crouch = true;
+      this.slideTimer -= dt;
+      const sp0 = Math.hypot(this.vel.x, this.vel.z);
+      if (sp0 > 0.01) {
+        const ns = Math.max(0, sp0 - 11 * dt);
+        this.vel.x *= ns / sp0;
+        this.vel.z *= ns / sp0;
+      }
+      if (this.slideTimer <= 0 || Math.hypot(this.vel.x, this.vel.z) < 2.6 || !this.grounded) {
+        this.sliding = false;
+      }
+    }
 
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
@@ -193,12 +255,16 @@ export class PlayerController {
 
     let speed = 4.6;
     if (this.fly) speed = k.has('ShiftLeft') ? 42 : 17;
+    else if (this.prone) speed = 1.35;
     else if (this.crouch) speed = 2.1;
     else if (this.sprinting) speed = 8.4;
+    if (!this.fly) speed *= this.moveSpeedMult;
 
     const accel = this.grounded || this.fly ? 14 : 3.2;
-    this.vel.x += (mx * speed - this.vel.x) * Math.min(1, accel * dt);
-    this.vel.z += (mz * speed - this.vel.z) * Math.min(1, accel * dt);
+    if (!this.sliding) {
+      this.vel.x += (mx * speed - this.vel.x) * Math.min(1, accel * dt);
+      this.vel.z += (mz * speed - this.vel.z) * Math.min(1, accel * dt);
+    }
     this.speedNow = Math.hypot(this.vel.x, this.vel.z);
 
     const prevY = this.feet.y;
@@ -216,6 +282,8 @@ export class PlayerController {
       if (k.has('Space') && this.grounded) {
         this.vy = 7.4;
         this.grounded = false;
+        this.prone = false;
+        this.sliding = false;
       }
       this.feet.y += this.vy * dt;
       const g = this.groundAt(this.feet.x, this.feet.z);
@@ -250,12 +318,12 @@ export class PlayerController {
     }
 
     // eye height easing (crouch)
-    const targetEye = this.crouch ? EYE_CROUCH : EYE_STAND;
+    const targetEye = this.fly ? EYE_STAND : this.prone ? EYE_PRONE : this.crouch ? EYE_CROUCH : EYE_STAND;
     this.eyeHeight += (targetEye - this.eyeHeight) * Math.min(1, dt * 11);
 
     // head-bob + footsteps
     const moving = this.speedNow > 0.4 && this.grounded;
-    const bobTarget = moving ? (this.crouch ? 0.012 : this.sprinting ? 0.055 : 0.035) : 0;
+    const bobTarget = moving ? (this.prone ? 0.004 : this.crouch ? 0.012 : this.sprinting ? 0.055 : 0.035) : 0;
     this.bobAmp += (bobTarget - this.bobAmp) * Math.min(1, dt * 8);
     if (moving) {
       const strideFreq = this.sprinting ? 2.6 : 1.9;
@@ -269,20 +337,29 @@ export class PlayerController {
     this.landDip += (0 - this.landDip) * Math.min(1, dt * 6);
 
     void this.stepAcc;
+    // lean (Q/E): smooth lateral peek with camera roll
+    const leanTarget = this.fly || this.prone || this.sliding ? 0 : (k.has('KeyQ') ? -1 : 0) + (k.has('KeyE') ? 1 : 0);
+    this.lean = leanTarget;
+    this.leanCur += (leanTarget - this.leanCur) * Math.min(1, dt * 9);
     this.syncCamera(dt);
   }
 
   private syncCamera(dt: number): void {
     const bobY = Math.sin(this.bobPhase * 2) * this.bobAmp;
     const bobRoll = Math.sin(this.bobPhase) * this.bobAmp * 0.35;
+    const rx = Math.cos(this.yaw);
+    const rz = -Math.sin(this.yaw);
+    const leanOff = this.leanCur * 0.34;
     this.camera.position.set(
-      this.feet.x,
+      this.feet.x + rx * leanOff,
       this.feet.y + this.eyeHeight + bobY - this.landDip,
-      this.feet.z,
+      this.feet.z + rz * leanOff,
     );
-    this.camera.rotation.set(this.pitch, this.yaw, bobRoll + this.landDip * 0.4);
-    // subtle sprint FOV widen
-    const targetFov = this.sprinting && this.speedNow > 5 ? 79 : 72;
+    this.camera.rotation.set(this.pitch, this.yaw, bobRoll + this.landDip * 0.4 - this.leanCur * 0.085);
+    // FOV: configurable base with sprint kick (hip only), scaled by weapon ADS zoom
+    let targetFov = this.fovBase;
+    if (this.sprinting && this.speedNow > 5 && this.adsFovMult > 0.97) targetFov = this.fovBase + 7;
+    targetFov *= this.adsFovMult;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 7 + 0.02);
       this.camera.updateProjectionMatrix();

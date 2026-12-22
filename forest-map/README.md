@@ -139,6 +139,23 @@ Arquitectura (HOTFIX-perf, medida con harness de escena en Node: mismo scatter):
   de CPU/escena de este sandbox, no de una GPU real.
 - Generación del mundo al arrancar: ~1–3 s (terreno + scatter deterministas).
 
+## Armas (Fase 4 — fusión mapa + disparos)
+
+Sistema data-driven en `src/weapons.ts` + `src/config/weapons/*.json`
+(añadir un arma = añadir un JSON y una entrada en el inventario; daño con
+caída por distancia, cadencia auto/semi, cargadores/recargas táctica/vacía,
+retroceso con recuperación, dispersión por movimiento/postura/ADS, zoom
+ADS, penetración de madera opcional). Disparo hitscan con raycast analítico
+contra el heightfield (marcha + bisección) y los colliders del mapa;
+impactos por superficie (tierra/barro/roca/madera/agua) con partículas,
+decals y trazadoras de pools reutilizables, casquillos con balística ligera
+y audio sintetizado (disparo/impactos/recarga). Controles FPS completos:
+lean `Q/E`, prone `X`, slide (Ctrl/C corriendo), stamina, ADS con botón
+derecho, `1/2`/rueda para cambiar, `R` recargar. Aproximaciones honestas:
+los colliders de props aún no tienen altura/material por objeto (banda
+genérica), los props son indestructibles, y el daño calculado queda
+expuesto en `WeaponSystem.lastImpact` para los dummies de la Fase 6.
+
 ## Estructura
 
 ```

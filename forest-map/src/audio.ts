@@ -13,6 +13,7 @@ export class ForestAudio {
   private windGain: GainNode | null = null;
   private streamGain: GainNode | null = null;
   private nextBird = 0;
+  private shotBuf: AudioBuffer | null = null;
   private rand: () => number;
   volume = 0.7;
 
@@ -134,6 +135,90 @@ export class ForestAudio {
     }
     osc.start(t0);
     osc.stop(at + 0.1);
+  }
+
+  private whiteNoise(): AudioBuffer {
+    if (this.shotBuf) return this.shotBuf;
+    const ctx = this.ctx!;
+    const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    this.shotBuf = buf;
+    return buf;
+  }
+
+  /** Synthesized gunshot: noise crack + low thump, detuned per weapon. */
+  shot(pitch = 1, ads = 0): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise();
+    src.playbackRate.value = pitch * (0.94 + Math.random() * 0.12);
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(3400 * pitch, t);
+    filt.frequency.exponentialRampToValueAtTime(320, t + 0.16);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.5 - ads * 0.12, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    src.connect(filt).connect(g).connect(this.master);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + 0.22);
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(150 * pitch, t);
+    osc.frequency.exponentialRampToValueAtTime(42, t + 0.11);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.3, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    osc.connect(og).connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.15);
+  }
+
+  /** Impact tick by surface, attenuated by distance. */
+  impact(surface: string, dist: number): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const vol = 0.16 / (1 + dist * 0.03);
+    if (vol < 0.004) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise();
+    const f = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    let dur = 0.09;
+    switch (surface) {
+      case 'wood': f.type = 'bandpass'; f.frequency.value = 720; f.Q.value = 1.4; break;
+      case 'rock': f.type = 'highpass'; f.frequency.value = 2600; dur = 0.05; break;
+      case 'mud': f.type = 'lowpass'; f.frequency.value = 320; dur = 0.14; break;
+      case 'water': f.type = 'bandpass'; f.frequency.value = 1250; f.Q.value = 0.7; dur = 0.2; break;
+      case 'dirt': f.type = 'lowpass'; f.frequency.value = 520; break;
+      default: f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.8;
+    }
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + dur + 0.02);
+  }
+
+  /** Short mechanical click (reload stages, empty trigger, weapon swap). */
+  click(when = 0): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + when;
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise();
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = 1900; f.Q.value = 3;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.14, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + 0.07);
   }
 
   step(surface: SurfaceKind): void {
