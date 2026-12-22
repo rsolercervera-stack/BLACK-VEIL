@@ -18,6 +18,7 @@ import { ForestAudio } from './audio';
 import { Atmosphere } from './effects';
 import { WeaponSystem } from './weapons';
 import { PlayerBody } from './body';
+import { CombatController } from './controller';
 
 const params = new URLSearchParams(location.search);
 const config: GameConfig = { ...DEFAULT_CONFIG };
@@ -170,6 +171,7 @@ let audio: ForestAudio;
 let atmosphere: Atmosphere;
 let weapons: WeaponSystem;
 let playerBody: PlayerBody;
+let combat: CombatController;
 let thirdPerson = false;
 let photoMode = false;
 let lastBodyGun: THREE.Group | null = null;
@@ -376,6 +378,14 @@ async function init(): Promise<void> {
   player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg);
   weapons = new WeaponSystem(scene, camera, terrain, props.circles, props.boxes, player, audio);
   playerBody = new PlayerBody(scene, terrain);
+  combat = new CombatController(scene, terrain, player, weapons, document.getElementById('dmgVin'));
+  combat.spawnDefaultRoster();
+  combat.onMessage = (t) => hud.message(t);
+  combat.onPlayerDeath = () => {
+    hud.message('Has muerto — respawn en el sur (7)');
+    combat.heal(100);
+    player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg);
+  };
 
   hud = new Hud(terrain, props.flags, props.bombSites);
   if (SOFTWARE_RENDERER) {
@@ -580,6 +590,17 @@ function animateFrame(): void {
 
   player.update(dt);
   weapons.update(dt, t);
+  combat.update(dt);
+  {
+    const hp = document.getElementById('hpbar');
+    const fill = document.getElementById('hpFill');
+    if (hp && fill) {
+      const v = combat.health.value;
+      hp.style.display = v < 99.5 ? 'block' : 'none';
+      fill.style.width = v.toFixed(0) + '%';
+      fill.style.background = v > 45 ? '#7fa845' : v > 20 ? '#d8b13a' : '#c23b2a';
+    }
+  }
   {
     const wg = weapons.currentGroup();
     if (wg !== lastBodyGun) { lastBodyGun = wg; playerBody.setWeapon(wg); }
