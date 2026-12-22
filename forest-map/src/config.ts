@@ -53,7 +53,7 @@ export const QUALITIES: Record<QualityName, QualityPreset> = {
   ultra: { label: 'Ultra', pixelRatioCap: 2, treeDensity: 1.45, grassDensity: 1.5, shadowSize: 2048, bloom: true, particles: 1.6, treeDistance: 620, grassDistance: 190, lodDistance: 230, shadowDistance: 210, farPlane: 2300, anisotropy: 16 },
 };
 
-export type WeatherName = 'dawn' | 'dusk' | 'overcast' | 'rain';
+export type WeatherName = 'dawn' | 'dusk' | 'overcast' | 'rain' | 'night';
 
 export interface WeatherPreset {
   label: string;
@@ -95,6 +95,12 @@ export const WEATHERS: Record<WeatherName, WeatherPreset> = {
     sunElevationDeg: 38, sunAzimuthDeg: 195, hemiIntensity: 0.8,
     skyColor: 0x75868e, fogColor: 0x8b9a92, fogDensity: 0.0042,
     exposure: 0.94, windAmp: 1.7, rain: true, wetGround: 1.0,
+  },
+  night: {
+    label: 'Noche', sunColor: 0x8fb0d8, sunIntensity: 0.55,
+    sunElevationDeg: 38, sunAzimuthDeg: 210, hemiIntensity: 0.22,
+    skyColor: 0x0d1622, fogColor: 0x14202c, fogDensity: 0.0034,
+    exposure: 0.92, windAmp: 0.7, rain: false, wetGround: 0.2,
   },
 };
 

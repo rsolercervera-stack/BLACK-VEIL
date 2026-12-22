@@ -4,9 +4,9 @@
 // player controller, so everything always sits on the ground.
 
 import * as THREE from 'three';
-import { SimplexNoise, clamp, lerp, smoothstep } from './noise';
+import { SimplexNoise, clamp, lerp, mulberry32, smoothstep } from './noise';
 import { WORLD, ZONES } from './config';
-import { groundDetailTexture, waterNoiseTexture } from './materials';
+import { groundDetailTexture, softDotTexture, waterNoiseTexture } from './materials';
 
 interface Pad { x: number; z: number; inner: number; outer: number; h: number; strength: number; }
 interface Seg { ax: number; az: number; bx: number; bz: number; }
@@ -61,6 +61,8 @@ export class Terrain {
   streamWater!: THREE.Mesh;
   streamMaterial!: THREE.MeshPhysicalMaterial;
   lakeMaterial!: THREE.MeshPhysicalMaterial;
+  private foamMat: THREE.MeshBasicMaterial | null = null;
+  private mistSprites: THREE.Sprite[] = [];
   segPerp = new THREE.Vector2();
 
   constructor(seed: number) {
@@ -265,6 +267,8 @@ export class Terrain {
     this.terrainMaterial = new THREE.MeshStandardMaterial({
       vertexColors: true,
       map: detail,
+      bumpMap: detail,
+      bumpScale: 0.35,
       roughness: 0.96,
       metalness: 0.0,
     });
@@ -430,6 +434,47 @@ export class Terrain {
     this.streamWater = new THREE.Mesh(sGeo, this.streamMaterial);
     this.streamWater.name = 'BV_Forest_Stream';
     group.add(this.streamWater);
+
+    // shoreline foam ring on the lake (animated in tickWater)
+    this.foamMat = new THREE.MeshBasicMaterial({
+      color: 0xe9f3ee, transparent: true, opacity: 0.15, depthWrite: false,
+    });
+    const foam = new THREE.Mesh(
+      new THREE.RingGeometry(WORLD.lake.radius * 1.0, WORLD.lake.radius * 1.12, 48),
+      this.foamMat,
+    );
+    foam.rotation.x = -Math.PI / 2;
+    foam.position.set(WORLD.lake.x, WORLD.waterLevel + 0.05, WORLD.lake.z);
+    foam.name = 'BV_Forest_LakeFoam';
+    group.add(foam);
+
+    // low mist sprites over lake + stream (cheap billboards, no volumetrics)
+    const mrand = mulberry32(2026);
+    const mistTex = softDotTexture();
+    const addMist = (x: number, y: number, z: number, w: number, h: number, op: number): void => {
+      const sm = new THREE.SpriteMaterial({
+        map: mistTex, transparent: true, opacity: op, depthWrite: false, color: 0xdfe9dc, fog: false,
+      });
+      const sp = new THREE.Sprite(sm);
+      sp.position.set(x, y, z);
+      sp.scale.set(w, h, 1);
+      sp.userData.baseX = x;
+      sp.userData.ph = mrand() * Math.PI * 2;
+      this.mistSprites.push(sp);
+      group.add(sp);
+    };
+    for (let i = 0; i < 6; i++) {
+      const a = mrand() * Math.PI * 2;
+      const rr = WORLD.lake.radius * (0.3 + mrand() * 0.6);
+      addMist(
+        WORLD.lake.x + Math.cos(a) * rr, WORLD.waterLevel + 2.2 + mrand() * 1.6,
+        WORLD.lake.z + Math.sin(a) * rr, 55 + mrand() * 45, 11 + mrand() * 7, 0.10 + mrand() * 0.07,
+      );
+    }
+    for (const sx of [-320, -120, 80, 260]) {
+      const sz = this.streamZ(sx);
+      addMist(sx, this.height(sx, sz) + 3.2, sz, 46, 9, 0.09);
+    }
     return group;
   }
 
@@ -437,6 +482,10 @@ export class Terrain {
   tickWater(t: number): void {
     if (this.streamMaterial.roughnessMap) this.streamMaterial.roughnessMap.offset.x = -t * 0.03;
     if (this.lakeMaterial.roughnessMap) this.lakeMaterial.roughnessMap.offset.x = Math.sin(t * 0.11) * 0.02;
+    if (this.foamMat) this.foamMat.opacity = 0.12 + Math.sin(t * 0.7) * 0.045;
+    for (const sp of this.mistSprites) {
+      sp.position.x = (sp.userData.baseX as number) + Math.sin(t * 0.045 + (sp.userData.ph as number)) * 4;
+    }
   }
 
   /** Anisotropy of the ground-detail texture, per quality preset. */

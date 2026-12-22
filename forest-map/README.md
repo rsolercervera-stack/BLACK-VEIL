@@ -112,6 +112,13 @@ Arquitectura (HOTFIX-perf, medida con harness de escena en Node: mismo scatter):
   seguimiento del sol, al togglear casters LOD o al cambiar calidad/clima.
 - **Resolución dinámica**: si el frame time medio supera ~19 ms, la escala de render
   baja en pasos del 12 % (mínimo 55 % del cap del preset) y sube cuando hay margen.
+- **Árboles ramificados procedurales** (Fase 2): generador propio de tronco con raíces,
+  ramas primarias/secundarias y copas de tarjetas cruzadas de follaje (texturas canvas
+  de agujas/hojas con alpha-test + alpha-to-coverage), viento por altura en shader.
+  5 especies —pino, pícea, abedul, roble, muerto— con 2–3 variantes de geometría cada
+  una (13 kits), más arbustos de sotobosque. El LOD lejano sigue siendo una pieza
+  barata por especie. Clima **noche** añadido; bump de detalle en el terreno, espuma
+  animada en la orilla del lago y niebla baja por sprites sobre agua.
 - **Transiciones LOD con dithering** (screen-door en shader): en una banda de ±25 m
   alrededor de `lodDistance` se dibujan ambos LOD y el fragmento hace cross-fade por
   profundidad; sin popping visible. La hierba se desvanece igual en su límite.
@@ -142,7 +149,7 @@ src/
   noise.ts          RNG con semilla + simplex noise + fbm
   terrain.ts        heightfield, splat por vértice, agua (lago/arroyo)
   materials.ts      texturas procedurales (canvas) + viento en shader
-  vegetation.ts     árboles/hierba/helechos/rocas instanciados por chunks + LOD
+  vegetation.ts     árboles ramificados (5 especies × variantes) por chunks + LOD
   props.ts          estructuras (fusionadas por material), colisiones, marcadores
   player.ts         controlador FPS (colisiones, pisadas, linterna, vuelo)
   hud.ts            brújula, minimapa con relieve, FPS, mensajes

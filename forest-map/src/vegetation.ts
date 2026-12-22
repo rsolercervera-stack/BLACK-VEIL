@@ -1,13 +1,17 @@
-// Instanced vegetation with spatial chunking and distance LOD:
-// pine / spruce / birch / dead trees plus far impostors, grass tufts,
-// fern cards, rocks, stumps, fallen logs and mushrooms. Placement
-// follows moisture, slope, path distance and terrain forest-noise.
+// Instanced vegetation with spatial chunking and distance LOD.
+// Trees are procedural branched models (Phase 2): tapered trunk with
+// root flare, primary/secondary limbs, and crowns built from crossed
+// foliage cards (pine needles / broadleaf alpha textures) instead of
+// plain cones. Five species (pine, spruce, birch, oak, dead) with
+// 2-3 geometry variants each; far LOD is one cheap proxy per species.
+// Placement follows moisture, slope, path distance and forest noise.
 //
-// Performance design (HOTFIX-perf): instances are bucketed into 60 m
-// chunks, each with its own InstancedMesh and an explicit bounding
-// sphere, so frustum culling works per chunk (main + shadow passes).
-// A throttled updateChunks() pass toggles visibility by distance and
-// swaps near/far LOD geometry per chunk, and only near chunks cast
+// Performance design: instances are bucketed into 60 m chunks, each
+// with its own InstancedMesh and an explicit bounding sphere, so
+// frustum culling works per chunk (main + shadow passes). A throttled
+// updateChunks() pass toggles visibility by distance, shows near+far
+// together inside a 50 m band (screen-door dither cross-fades them),
+// cuts grass/ferns/shrubs by distance, and only near chunks cast
 // shadows. The scatter rules are unchanged from the first version.
 
 import * as THREE from 'three';
@@ -15,7 +19,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Terrain } from './terrain';
 import { WORLD, QualityPreset } from './config';
 import { mulberry32, smoothstep } from './noise';
-import { addWind, barkTexture, birchTexture, colorize, fernTexture, tickWind } from './materials';
+import {
+  addWind, barkTexture, birchTexture, colorize, fernTexture,
+  leafTexture, pineNeedlesTexture, tickWind,
+} from './materials';
 
 export interface SpeciesKit {
   trunkGeo: THREE.BufferGeometry;
@@ -24,7 +31,9 @@ export interface SpeciesKit {
   canopyMat: THREE.Material;
 }
 
-type SpeciesKey = 'pine' | 'spruce' | 'birch' | 'dead';
+type SpeciesKey = 'pine' | 'spruce' | 'birch' | 'oak' | 'dead';
+const SPECIES: SpeciesKey[] = ['pine', 'spruce', 'birch', 'oak', 'dead'];
+const VARIANT_COUNTS: Record<SpeciesKey, number> = { pine: 3, spruce: 3, birch: 3, oak: 2, dead: 2 };
 export const CHUNK_SIZE = 60;
 const CHUNK_ORIGIN = -960;
 
@@ -41,71 +50,294 @@ function coneLayers(layers: Array<[number, number, number]>, cBottom: THREE.Colo
 
 const windMats: THREE.MeshStandardMaterial[] = [];
 
-function canopyMaterial(opts: { windAmp: number; windHeight: number }): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+function canopyMaterial(opts: {
+  windAmp: number; windHeight: number; map?: THREE.Texture | null; alphaTest?: number;
+}): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.95,
+    metalness: 0,
+    map: opts.map ?? null,
+    alphaTest: opts.alphaTest ?? 0,
+    side: opts.map ? THREE.DoubleSide : THREE.FrontSide,
+  });
+  if (opts.map) m.alphaToCoverage = true;
   addWind(m, opts.windAmp, opts.windHeight);
   windMats.push(m);
   return m;
 }
 
-function buildPine(): SpeciesKit {
-  const trunkGeo = new THREE.CylinderGeometry(0.15, 0.34, 5.4, 6);
-  trunkGeo.translate(0, 2.7, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ map: barkTexture('#6e4a32', '#3f2817', 21), roughness: 0.95 });
-  const canopyGeo = coneLayers(
-    [[5.2, 2.7, 4.4], [7.4, 2.05, 3.8], [9.6, 1.35, 3.2]],
-    new THREE.Color(0x2c4423), new THREE.Color(0x4a6334),
-  );
-  return { trunkGeo, trunkMat, canopyGeo, canopyMat: canopyMaterial({ windAmp: 0.35, windHeight: 11 }) };
+// ---- branched tree generator -------------------------------------------
+
+const UP_Y = new THREE.Vector3(0, 1, 0);
+interface BranchSpec { from: THREE.Vector3; dir: THREE.Vector3; len: number; }
+
+/** Tapered limb cylinder from `from` along `dir`, merged-tree ready. */
+function limbGeo(from: THREE.Vector3, dir: THREE.Vector3, len: number, r0: number, r1: number, seg = 5, open = true): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(r1, r0, len, seg, 1, open);
+  g.translate(0, len / 2, 0);
+  const q = new THREE.Quaternion().setFromUnitVectors(UP_Y, dir.clone().normalize());
+  g.applyQuaternion(q);
+  g.translate(from.x, from.y, from.z);
+  return g;
 }
 
-function buildSpruce(): SpeciesKit {
-  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.26, 6.4, 6);
-  trunkGeo.translate(0, 3.2, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ map: barkTexture('#5b4636', '#33241a', 29), roughness: 0.95 });
-  const canopyGeo = coneLayers(
-    [[4.6, 2.25, 3.8], [6.8, 1.8, 3.4], [8.9, 1.3, 3.0], [11.0, 0.8, 2.4]],
-    new THREE.Color(0x20371c), new THREE.Color(0x354d2a),
-  );
-  return { trunkGeo, trunkMat, canopyGeo, canopyMat: canopyMaterial({ windAmp: 0.22, windHeight: 12.5 }) };
+function dirFromTilt(tilt: number, ang: number): THREE.Vector3 {
+  return new THREE.Vector3(Math.sin(tilt) * Math.cos(ang), Math.cos(tilt), Math.sin(tilt) * Math.sin(ang));
 }
 
-function buildBirch(): SpeciesKit {
-  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.19, 7.2, 6);
-  trunkGeo.translate(0, 3.6, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ map: birchTexture(), roughness: 0.85 });
-  const parts: THREE.BufferGeometry[] = [];
-  const blobs: Array<[number, number, number, number]> = [
-    [0, 8.6, 0, 1.75], [0.95, 7.5, 0.35, 1.3], [-0.85, 7.9, -0.45, 1.45],
-  ];
-  for (const [x, y, z, r] of blobs) {
-    const g = new THREE.IcosahedronGeometry(r, 0);
-    g.scale(1, 1.28, 1);
-    g.translate(x, y, z);
-    colorize(g, new THREE.Color(0x5f7434), new THREE.Color(0x93a355), y - r, y + r);
-    parts.push(g);
+/** One crossed pair of foliage cards with a jittered flat tint. */
+function addCardCluster(
+  parts: THREE.BufferGeometry[], rand: () => number,
+  x: number, y: number, z: number, size: number, tint: THREE.Color,
+): void {
+  const yaw = rand() * Math.PI;
+  const tilt = (rand() - 0.5) * 0.9;
+  for (const extra of [0, Math.PI / 2]) {
+    const p = new THREE.PlaneGeometry(size, size * 0.78);
+    p.rotateX(tilt);
+    p.rotateY(yaw + extra);
+    p.translate(x, y, z);
+    const c = tint.clone();
+    c.multiplyScalar(0.8 + rand() * 0.38);
+    colorize(p, c);
+    parts.push(p);
   }
-  return { trunkGeo, trunkMat, canopyGeo: mergeGeometries(parts)!, canopyMat: canopyMaterial({ windAmp: 0.55, windHeight: 9.5 }) };
 }
 
-function buildDead(): SpeciesKit {
-  const parts: THREE.BufferGeometry[] = [];
-  const trunk = new THREE.CylinderGeometry(0.08, 0.3, 6.6, 6);
-  trunk.translate(0, 3.3, 0);
-  parts.push(trunk);
-  const branchSpecs: Array<[number, number, number, number]> = [
-    [0.9, 4.6, 0, 0.9], [-0.8, 5.4, 0.4, 2.4], [0.3, 5.9, -0.7, 4.2], [-0.4, 4.1, -0.5, 5.3],
+/** Point inside an ellipsoid shell (inner..1 of the radii). */
+function shellPoint(
+  rand: () => number, cx: number, cy: number, cz: number,
+  rx: number, ry: number, rz: number, inner: number,
+): [number, number, number] {
+  const th = rand() * Math.PI * 2;
+  const ph = Math.acos(2 * rand() - 1);
+  const s = inner + (1 - inner) * Math.cbrt(rand());
+  return [
+    cx + rx * s * Math.sin(ph) * Math.cos(th),
+    cy + ry * s * Math.cos(ph),
+    cz + rz * s * Math.sin(ph) * Math.sin(th),
   ];
-  for (const [x, y, z, rz] of branchSpecs) {
-    const b = new THREE.CylinderGeometry(0.02, 0.07, 2.1, 5);
-    b.translate(0, 1.05, 0);
-    b.rotateZ(rz * 0.9);
-    b.translate(x * 0.4, y, z * 0.4);
-    parts.push(b);
+}
+
+function buildPineTree(seed: number, trunkMat: THREE.Material, canopyMat: THREE.Material): SpeciesKit {
+  const rand = mulberry32(seed);
+  const trunkParts: THREE.BufferGeometry[] = [];
+  const canopyParts: THREE.BufferGeometry[] = [];
+  const trunkH = 10.2;
+  const trunk = new THREE.CylinderGeometry(0.13, 0.30, trunkH, 7);
+  trunk.translate(0, trunkH / 2, 0);
+  trunkParts.push(trunk);
+  const flare = new THREE.CylinderGeometry(0.30, 0.62, 1.0, 7);
+  flare.translate(0, 0.5, 0);
+  trunkParts.push(flare);
+
+  const branches: BranchSpec[] = [];
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const hgt = 5.0 + t * 4.4 + (rand() - 0.5) * 0.5;
+    const dir = dirFromTilt(0.95 + rand() * 0.35, rand() * Math.PI * 2);
+    const len = 3.4 - 1.8 * t;
+    const from = new THREE.Vector3(0, hgt, 0);
+    branches.push({ from, dir, len });
+    trunkParts.push(limbGeo(from, dir, len, 0.09, 0.028, 5));
+    // twig extension in the canopy (dark, needle-covered in texture space)
+    const tip = from.clone().addScaledVector(dir, len);
+    const twigDir = dir.clone();
+    twigDir.y += 0.25;
+    const twig = limbGeo(tip, twigDir, 1.1, 0.028, 0.01, 4);
+    colorize(twig, new THREE.Color(0x4a3826));
+    canopyParts.push(twig);
+  }
+  const cLow = new THREE.Color(0x2f4520);
+  const cHigh = new THREE.Color(0x5a7038);
+  const tintAt = (y: number): THREE.Color => cLow.clone().lerp(cHigh, Math.min(1, Math.max(0, (y - 5.5) / 6)));
+  for (const b of branches) {
+    for (const t of [0.72, 1.0]) {
+      const p = b.from.clone().addScaledVector(b.dir, b.len * t);
+      addCardCluster(canopyParts, rand, p.x, p.y, p.z, 1.5 + rand() * 0.5, tintAt(p.y));
+    }
+  }
+  for (let i = 0; i < 24; i++) {
+    const [x, y, z] = shellPoint(rand, 0, 9.7, 0, 3.1, 1.7, 3.1, 0.45);
+    addCardCluster(canopyParts, rand, x, y, z, 1.5 + rand() * 0.5, tintAt(y));
+  }
+  return {
+    trunkGeo: mergeGeometries(trunkParts)!,
+    trunkMat,
+    canopyGeo: mergeGeometries(canopyParts)!,
+    canopyMat,
+  };
+}
+
+function buildSpruceTree(seed: number, trunkMat: THREE.Material, canopyMat: THREE.Material): SpeciesKit {
+  const rand = mulberry32(seed);
+  const trunkParts: THREE.BufferGeometry[] = [];
+  const canopyParts: THREE.BufferGeometry[] = [];
+  const trunkH = 12.4;
+  const trunk = new THREE.CylinderGeometry(0.10, 0.27, trunkH, 7);
+  trunk.translate(0, trunkH / 2, 0);
+  trunkParts.push(trunk);
+  const flare = new THREE.CylinderGeometry(0.27, 0.50, 0.9, 7);
+  flare.translate(0, 0.45, 0);
+  trunkParts.push(flare);
+
+  const branches: BranchSpec[] = [];
+  const n = 12;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const hgt = 2.0 + t * 8.8 + (rand() - 0.5) * 0.4;
+    // lower branches droop (tilt past horizontal), upper reach up
+    const tilt = 1.85 - t * 1.05 + (rand() - 0.5) * 0.25;
+    const dir = dirFromTilt(tilt, rand() * Math.PI * 2);
+    const len = 3.1 - 2.2 * t;
+    const from = new THREE.Vector3(0, hgt, 0);
+    branches.push({ from, dir, len });
+    trunkParts.push(limbGeo(from, dir, len, 0.07, 0.02, 5));
+  }
+  const cLow = new THREE.Color(0x22361d);
+  const cHigh = new THREE.Color(0x3d5530);
+  const tintAt = (y: number): THREE.Color => cLow.clone().lerp(cHigh, Math.min(1, Math.max(0, (y - 2) / 10)));
+  for (const b of branches) {
+    for (const t of [0.5, 0.75, 1.0]) {
+      const p = b.from.clone().addScaledVector(b.dir, b.len * t);
+      p.x += (rand() - 0.5) * 0.5;
+      p.y += (rand() - 0.5) * 0.4;
+      p.z += (rand() - 0.5) * 0.5;
+      addCardCluster(canopyParts, rand, p.x, p.y, p.z, 1.35 + rand() * 0.4, tintAt(p.y));
+    }
+  }
+  for (let i = 0; i < 14; i++) {
+    const y = 3 + rand() * 8.5;
+    const rAtY = 0.5 + 2.9 * (1 - (y - 2) / 11);
+    const a = rand() * Math.PI * 2;
+    const rr = rAtY * (0.45 + 0.55 * rand());
+    addCardCluster(canopyParts, rand, Math.cos(a) * rr, y, Math.sin(a) * rr, 1.3 + rand() * 0.4, tintAt(y));
+  }
+  return {
+    trunkGeo: mergeGeometries(trunkParts)!,
+    trunkMat,
+    canopyGeo: mergeGeometries(canopyParts)!,
+    canopyMat,
+  };
+}
+
+function buildBirchTree(seed: number, trunkMat: THREE.Material, canopyMat: THREE.Material): SpeciesKit {
+  const rand = mulberry32(seed);
+  const trunkParts: THREE.BufferGeometry[] = [];
+  const canopyParts: THREE.BufferGeometry[] = [];
+  const trunkH = 8.4;
+  const trunk = new THREE.CylinderGeometry(0.09, 0.16, trunkH, 6);
+  trunk.translate(0, trunkH / 2, 0);
+  trunkParts.push(trunk);
+  const flare = new THREE.CylinderGeometry(0.16, 0.34, 0.7, 6);
+  flare.translate(0, 0.35, 0);
+  trunkParts.push(flare);
+
+  const tips: THREE.Vector3[] = [];
+  const n = 7;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const hgt = 3.2 + t * 4.6 + (rand() - 0.5) * 0.4;
+    const dir = dirFromTilt(0.75 + rand() * 0.4, rand() * Math.PI * 2);
+    const len = 2.3 - 1.3 * t;
+    const from = new THREE.Vector3(0, hgt, 0);
+    trunkParts.push(limbGeo(from, dir, len, 0.035, 0.012, 4));
+    const tip = from.clone().addScaledVector(dir, len);
+    tips.push(tip);
+    const twigDir = dir.clone();
+    twigDir.y += 0.55;
+    const twig = limbGeo(tip, twigDir, 1.5, 0.014, 0.005, 4);
+    colorize(twig, new THREE.Color(0x3a3128));
+    canopyParts.push(twig);
+    tips.push(tip.clone().addScaledVector(twigDir, 1.3));
+  }
+  const cLow = new THREE.Color(0x66782f);
+  const cHigh = new THREE.Color(0xa3b05c);
+  const tintAt = (y: number): THREE.Color => cLow.clone().lerp(cHigh, Math.min(1, Math.max(0, (y - 3) / 6)));
+  for (const p of tips) {
+    addCardCluster(canopyParts, rand, p.x, p.y, p.z, 1.05 + rand() * 0.35, tintAt(p.y));
+  }
+  for (let i = 0; i < 20; i++) {
+    const [x, y, z] = shellPoint(rand, 0, 7.7, 0, 2.3, 2.3, 2.3, 0.35);
+    addCardCluster(canopyParts, rand, x, y, z, 1.05 + rand() * 0.35, tintAt(y));
+  }
+  return {
+    trunkGeo: mergeGeometries(trunkParts)!,
+    trunkMat,
+    canopyGeo: mergeGeometries(canopyParts)!,
+    canopyMat,
+  };
+}
+
+function buildOakTree(seed: number, trunkMat: THREE.Material, canopyMat: THREE.Material): SpeciesKit {
+  const rand = mulberry32(seed);
+  const trunkParts: THREE.BufferGeometry[] = [];
+  const canopyParts: THREE.BufferGeometry[] = [];
+  const trunkH = 6.6;
+  const trunk = new THREE.CylinderGeometry(0.22, 0.42, trunkH, 7);
+  trunk.translate(0, trunkH / 2, 0);
+  trunkParts.push(trunk);
+  const flare = new THREE.CylinderGeometry(0.44, 0.85, 1.2, 7);
+  flare.translate(0, 0.6, 0);
+  trunkParts.push(flare);
+
+  const primaries: BranchSpec[] = [];
+  for (let i = 0; i < 4; i++) {
+    const from = new THREE.Vector3((rand() - 0.5) * 0.4, 5.0 + rand() * 0.9, (rand() - 0.5) * 0.4);
+    const dir = dirFromTilt(0.55 + rand() * 0.35, i * 1.7 + rand() * 0.8);
+    const len = 3.6 + rand() * 0.8;
+    primaries.push({ from, dir, len });
+    trunkParts.push(limbGeo(from, dir, len, 0.19, 0.07, 6));
+    for (const t of [0.55, 0.85]) {
+      const start = from.clone().addScaledVector(dir, len * t);
+      const d2 = dirFromTilt(0.35 + rand() * 0.6, Math.atan2(dir.z, dir.x) + (rand() - 0.5) * 1.4);
+      trunkParts.push(limbGeo(start, d2, 1.7, 0.07, 0.025, 5));
+    }
+  }
+  const cLow = new THREE.Color(0x3f5527);
+  const cHigh = new THREE.Color(0x728544);
+  const tintAt = (y: number): THREE.Color => cLow.clone().lerp(cHigh, Math.min(1, Math.max(0, (y - 6) / 6)));
+  for (const b of primaries) {
+    const p = b.from.clone().addScaledVector(b.dir, b.len);
+    addCardCluster(canopyParts, rand, p.x, p.y, p.z, 2.0 + rand() * 0.5, tintAt(p.y));
+  }
+  for (let i = 0; i < 30; i++) {
+    const [x, y, z] = shellPoint(rand, 0, 9.9, 0, 4.1, 2.5, 4.1, 0.5);
+    addCardCluster(canopyParts, rand, x, y, z, 1.9 + rand() * 0.6, tintAt(y));
+  }
+  return {
+    trunkGeo: mergeGeometries(trunkParts)!,
+    trunkMat,
+    canopyGeo: mergeGeometries(canopyParts)!,
+    canopyMat,
+  };
+}
+
+function buildDeadTree(seed: number, mat: THREE.Material): SpeciesKit {
+  const rand = mulberry32(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  const trunkH = 6.6;
+  const trunk = new THREE.CylinderGeometry(0.09, 0.30, trunkH, 6);
+  trunk.translate(0, trunkH / 2, 0);
+  parts.push(trunk);
+  const flare = new THREE.CylinderGeometry(0.30, 0.55, 0.9, 6);
+  flare.translate(0, 0.45, 0);
+  parts.push(flare);
+  for (let i = 0; i < 7; i++) {
+    const hgt = 2.8 + (i / 6) * 3.4 + (rand() - 0.5) * 0.5;
+    const dir = dirFromTilt(0.8 + rand() * 0.7, rand() * Math.PI * 2);
+    const len = 1.6 + rand() * 1.1;
+    const from = new THREE.Vector3(0, hgt, 0);
+    parts.push(limbGeo(from, dir, len, 0.08, 0.02, 5, false));
+    const tip = from.clone().addScaledVector(dir, len);
+    const twigDir = dir.clone();
+    twigDir.y += (rand() - 0.5) * 0.5;
+    parts.push(limbGeo(tip, twigDir, 1.1, 0.03, 0.008, 4, false));
   }
   const geo = mergeGeometries(parts)!;
   colorize(geo, new THREE.Color(0x8a8378), new THREE.Color(0xa39a8b), 0, 6.6);
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
   return { trunkGeo: geo, trunkMat: mat, canopyGeo: geo, canopyMat: mat };
 }
 
@@ -138,11 +370,20 @@ function buildFarGeos(): Record<SpeciesKey, THREE.BufferGeometry> {
   // icosahedra are non-indexed: match the indexed cylinder trunk first
   const birch = mergeGeometries([birchTrunk.toNonIndexed(), birchBlob])!;
 
+  const oakTrunk = new THREE.CylinderGeometry(0.2, 0.42, 6.4, 5);
+  oakTrunk.translate(0, 3.2, 0);
+  colorize(oakTrunk, new THREE.Color(0x54402c));
+  const oakBlob = new THREE.IcosahedronGeometry(3.3, 0);
+  oakBlob.scale(1.25, 0.8, 1.25);
+  oakBlob.translate(0, 9.3, 0);
+  colorize(oakBlob, new THREE.Color(0x3f5527), new THREE.Color(0x6d8140), 6.8, 11.8);
+  const oak = mergeGeometries([oakTrunk.toNonIndexed(), oakBlob])!;
+
   const deadTrunk = new THREE.CylinderGeometry(0.07, 0.26, 6.2, 5);
   deadTrunk.translate(0, 3.1, 0);
   colorize(deadTrunk, new THREE.Color(0x8a8378), new THREE.Color(0xa39a8b), 0, 6.2);
 
-  return { pine, spruce, birch, dead: deadTrunk };
+  return { pine, spruce, birch, oak, dead: deadTrunk };
 }
 
 function buildImpostor(): THREE.BufferGeometry {
@@ -182,14 +423,24 @@ function fernGeometry(): THREE.BufferGeometry {
   return mergeGeometries([a, b])!;
 }
 
-export interface ScatterStats { trees: number; impostors: number; grass: number; ferns: number; rocks: number; }
+function shrubGeometry(): THREE.BufferGeometry {
+  const a = new THREE.PlaneGeometry(1.7, 1.15);
+  a.translate(0, 0.55, 0);
+  const b = a.clone();
+  b.rotateY(Math.PI / 2);
+  return mergeGeometries([a, b])!;
+}
+
+export interface ScatterStats { trees: number; impostors: number; grass: number; ferns: number; shrubs: number; rocks: number; }
 
 interface InstBucket { m: THREE.Matrix4[]; c: THREE.Color[]; }
+interface SpeciesBucket { variants: InstBucket[]; all: InstBucket; }
 interface ChunkBucket {
   kx: number; kz: number;
-  trees: Record<SpeciesKey, InstBucket>;
+  trees: Record<SpeciesKey, SpeciesBucket>;
   grass: InstBucket;
   fern: InstBucket;
+  shrub: InstBucket;
   impostor: InstBucket;
 }
 interface ChunkTreeItem {
@@ -203,6 +454,7 @@ interface Chunk {
   impostors: Array<{ mesh: THREE.InstancedMesh; count: number }>;
   grass: THREE.InstancedMesh | null; grassCount: number;
   fern: THREE.InstancedMesh | null; fernCount: number;
+  shrub: THREE.InstancedMesh | null; shrubCount: number;
 }
 
 interface FadeUniforms { uFadeA: { value: number }; uFadeB: { value: number }; }
@@ -210,8 +462,8 @@ interface FadeUniforms { uFadeA: { value: number }; uFadeB: { value: number }; }
 /**
  * Screen-door (dither) distance fade for LOD transitions: fragments
  * fade in/out by view depth around the boundary instead of popping.
- * 'out' materials (near LOD, grass) fade away with distance; 'in'
- * materials (far LOD) fade in. Chains over any existing
+ * 'out' materials (near LOD, grass, shrubs) fade away with distance;
+ * 'in' materials (far LOD) fade in. Chains over any existing
  * onBeforeCompile (wind) and keeps its program cache key distinct.
  */
 function injectDistanceFade(mat: THREE.MeshStandardMaterial, uniforms: FadeUniforms, mode: 'in' | 'out'): void {
@@ -237,7 +489,7 @@ function injectDistanceFade(mat: THREE.MeshStandardMaterial, uniforms: FadeUnifo
 export class Vegetation {
   group = new THREE.Group();
   private terrain: Terrain;
-  private kits: Record<SpeciesKey, SpeciesKit>;
+  private kits: Record<SpeciesKey, SpeciesKit[]>;
   private farGeos: Record<SpeciesKey, THREE.BufferGeometry>;
   private farMat: THREE.MeshStandardMaterial;
   private impostorGeo: THREE.BufferGeometry;
@@ -246,6 +498,8 @@ export class Vegetation {
   private grassMat: THREE.MeshStandardMaterial;
   private fernGeo: THREE.BufferGeometry;
   private fernMat: THREE.MeshStandardMaterial;
+  private shrubGeo: THREE.BufferGeometry;
+  private shrubMat: THREE.MeshStandardMaterial;
   private rockGeo: THREE.BufferGeometry;
   private logGeo: THREE.BufferGeometry;
   private stumpGeo: THREE.BufferGeometry;
@@ -254,7 +508,7 @@ export class Vegetation {
   /** Shared LOD cross-fade ranges (metres of view depth), set per quality. */
   private lodUniforms: FadeUniforms = { uFadeA: { value: 170 }, uFadeB: { value: 200 } };
   private grassUniforms: FadeUniforms = { uFadeA: { value: 142 }, uFadeB: { value: 158 } };
-  stats: ScatterStats = { trees: 0, impostors: 0, grass: 0, ferns: 0, rocks: 0 };
+  stats: ScatterStats = { trees: 0, impostors: 0, grass: 0, ferns: 0, shrubs: 0, rocks: 0 };
   /** Instances in JS-visible chunks (pre-frustum estimate for the profiler). */
   visibleInstances = 0;
   /** Set when a chunk cast-shadow toggle changed; the renderer should re-render shadows. */
@@ -262,7 +516,27 @@ export class Vegetation {
 
   constructor(terrain: Terrain) {
     this.terrain = terrain;
-    this.kits = { pine: buildPine(), spruce: buildSpruce(), birch: buildBirch(), dead: buildDead() };
+
+    // shared species materials (variants share them; geometry differs)
+    const needleTex = pineNeedlesTexture();
+    const leafTex = leafTexture();
+    const pineTrunkMat = new THREE.MeshStandardMaterial({ map: barkTexture('#6e4a32', '#3f2817', 21), roughness: 0.95 });
+    const spruceTrunkMat = new THREE.MeshStandardMaterial({ map: barkTexture('#5b4636', '#33241a', 29), roughness: 0.95 });
+    const birchTrunkMat = new THREE.MeshStandardMaterial({ map: birchTexture(), roughness: 0.85 });
+    const oakTrunkMat = new THREE.MeshStandardMaterial({ map: barkTexture('#54402c', '#2e2015', 33), roughness: 0.97 });
+    const deadMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+    const pineCanopyMat = canopyMaterial({ windAmp: 0.30, windHeight: 11, map: needleTex, alphaTest: 0.32 });
+    const spruceCanopyMat = canopyMaterial({ windAmp: 0.20, windHeight: 12.5, map: needleTex, alphaTest: 0.32 });
+    const birchCanopyMat = canopyMaterial({ windAmp: 0.55, windHeight: 9.5, map: leafTex, alphaTest: 0.38 });
+    const oakCanopyMat = canopyMaterial({ windAmp: 0.42, windHeight: 11, map: leafTex, alphaTest: 0.38 });
+
+    this.kits = {
+      pine: [101, 202, 303].map((s) => buildPineTree(s, pineTrunkMat, pineCanopyMat)),
+      spruce: [211, 322, 433].map((s) => buildSpruceTree(s, spruceTrunkMat, spruceCanopyMat)),
+      birch: [511, 622, 733].map((s) => buildBirchTree(s, birchTrunkMat, birchCanopyMat)),
+      oak: [811, 922].map((s) => buildOakTree(s, oakTrunkMat, oakCanopyMat)),
+      dead: [1111, 1222].map((s) => buildDeadTree(s, deadMat)),
+    };
     this.farGeos = buildFarGeos();
     this.farMat = canopyMaterial({ windAmp: 0.18, windHeight: 10 });
     this.impostorGeo = buildImpostor();
@@ -277,6 +551,13 @@ export class Vegetation {
     this.fernMat = new THREE.MeshStandardMaterial({
       map: fernTexture(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1,
     });
+
+    this.shrubGeo = shrubGeometry();
+    this.shrubMat = new THREE.MeshStandardMaterial({
+      map: leafTex, alphaTest: 0.38, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 1,
+    });
+    addWind(this.shrubMat, 0.18, 1.8);
+    windMats.push(this.shrubMat);
 
     // rock: jittered icosahedron
     this.rockGeo = new THREE.IcosahedronGeometry(1, 0);
@@ -310,17 +591,21 @@ export class Vegetation {
     colorize(cap, new THREE.Color(0xa34a2c), new THREE.Color(0xbf6238), 0.15, 0.25);
     this.shroomGeo = mergeGeometries([stem, cap])!;
 
-    // LOD cross-fade via screen-door dithering (see injectDistanceFade)
+    // LOD cross-fade via screen-door dithering (see injectDistanceFade).
+    // Kits share materials across variants: inject once per material.
     const faded = new Set<THREE.Material>();
-    for (const kit of Object.values(this.kits)) {
-      for (const m of [kit.trunkMat, kit.canopyMat]) {
-        if (faded.has(m)) continue;
-        faded.add(m);
-        injectDistanceFade(m as THREE.MeshStandardMaterial, this.lodUniforms, 'out');
+    for (const kits of Object.values(this.kits)) {
+      for (const kit of kits) {
+        for (const m of [kit.trunkMat, kit.canopyMat]) {
+          if (faded.has(m)) continue;
+          faded.add(m);
+          injectDistanceFade(m as THREE.MeshStandardMaterial, this.lodUniforms, 'out');
+        }
       }
     }
     injectDistanceFade(this.farMat, this.lodUniforms, 'in');
     injectDistanceFade(this.grassMat, this.grassUniforms, 'out');
+    injectDistanceFade(this.shrubMat, this.grassUniforms, 'out');
   }
 
   tickWind(t: number, mult = 1): void {
@@ -346,9 +631,7 @@ export class Vegetation {
     mesh.matrixAutoUpdate = false; // instances carry world transforms; mesh sits at origin
     mesh.name = name;
     // Chunked meshes get explicit bounding spheres (set by the caller);
-    // wide/global scatter stays unculled. Note: mesh.boundingBox (used
-    // by the shadow pass) is only computed for globally-scattered
-    // meshes; chunk spheres are in `boundingSphere`.
+    // wide/global scatter stays unculled.
     mesh.frustumCulled = !wideBounds;
     return mesh;
   }
@@ -398,6 +681,8 @@ export class Vegetation {
       if (grassVis) visible += chunk.grassCount;
       if (chunk.fern) chunk.fern.visible = grassVis;
       if (grassVis) visible += chunk.fernCount;
+      if (chunk.shrub) chunk.shrub.visible = grassVis;
+      if (grassVis) visible += chunk.shrubCount;
     }
     this.visibleInstances = visible;
     if (dirty) this.shadowDirty = true;
@@ -414,17 +699,21 @@ export class Vegetation {
     const rand = mulberry32(777);
 
     const buckets = new Map<string, ChunkBucket>();
+    const mk = (): InstBucket => ({ m: [], c: [] });
+    const mkSpecies = (sp: SpeciesKey): SpeciesBucket => ({
+      variants: Array.from({ length: VARIANT_COUNTS[sp] }, mk),
+      all: mk(),
+    });
     const bucketFor = (x: number, z: number): ChunkBucket => {
       const kx = Math.floor((x - CHUNK_ORIGIN) / CHUNK_SIZE);
       const kz = Math.floor((z - CHUNK_ORIGIN) / CHUNK_SIZE);
       const key = kx + ':' + kz;
       let b = buckets.get(key);
       if (!b) {
-        const mk = (): InstBucket => ({ m: [], c: [] });
         b = {
           kx, kz,
-          trees: { pine: mk(), spruce: mk(), birch: mk(), dead: mk() },
-          grass: mk(), fern: mk(), impostor: mk(),
+          trees: { pine: mkSpecies('pine'), spruce: mkSpecies('spruce'), birch: mkSpecies('birch'), oak: mkSpecies('oak'), dead: mkSpecies('dead') },
+          grass: mk(), fern: mk(), shrub: mk(), impostor: mk(),
         };
         buckets.set(key, b);
       }
@@ -487,18 +776,24 @@ export class Vegetation {
         let sp: SpeciesKey = 'pine';
         const roll = rand();
         if (roll < 0.028) sp = 'dead';
-        else if (roll < 0.19 + (pd < 16 ? 0.12 : 0)) sp = 'birch';
+        else if (roll < 0.05 && forest > 0.3) sp = 'oak';
+        else if (roll < 0.17 + (pd < 16 ? 0.12 : 0)) sp = 'birch';
         else if ((moisture > 0.55 && rand() < 0.62) || y > 13) sp = 'spruce';
-        const sMax = sp === 'spruce' ? 1.45 : sp === 'birch' ? 1.15 : 1.3;
+        const sMax = sp === 'spruce' ? 1.45 : sp === 'birch' ? 1.15 : sp === 'oak' ? 1.25 : 1.3;
         const s = 0.8 + rand() * (sMax - 0.8);
         const yaw = rand() * Math.PI * 2;
         const tilt = (rand() - 0.5) * 0.05;
-        const bucket = bucketFor(x, z).trees[sp];
-        bucket.m.push(compose(x, y - 0.15, z, yaw, tilt, (rand() - 0.5) * 0.05, s, s * (0.9 + rand() * 0.25), s));
+        const sb = bucketFor(x, z).trees[sp];
+        const variant = Math.floor(rand() * VARIANT_COUNTS[sp]);
+        const mtx = compose(x, y - 0.15, z, yaw, tilt, (rand() - 0.5) * 0.05, s, s * (0.9 + rand() * 0.25), s);
         const tint = 0.82 + rand() * 0.36;
         col.setRGB(tint, tint * (0.95 + rand() * 0.1), tint * (0.85 + rand() * 0.12));
         if (sp === 'dead') col.setRGB(1, 1, 1);
-        bucket.c.push(col.clone());
+        const tintCol = col.clone();
+        sb.variants[variant].m.push(mtx);
+        sb.variants[variant].c.push(tintCol);
+        sb.all.m.push(mtx);
+        sb.all.c.push(tintCol);
       }
     }
 
@@ -572,6 +867,31 @@ export class Vegetation {
       fernTotal++;
     }
 
+    // ---- shrubs (undergrowth thickets: wet shade + forest edge) ----
+    const capShrubs = Math.floor(2600 * grassDensity);
+    let shrubTotal = 0;
+    let shrubTries = 0;
+    while (shrubTotal < capShrubs && shrubTries++ < capShrubs * 8) {
+      const a = rand() * Math.PI * 2;
+      const rr = Math.sqrt(rand()) * 515;
+      const x = Math.cos(a) * rr;
+      const z = Math.sin(a) * rr;
+      if (t.moisture(x, z) < 0.32) continue;
+      const fn = t.forestNoise(x, z);
+      if (fn < 0.26 && rand() > 0.4) continue;
+      if (t.pathDistance(x, z) < 2.6) continue;
+      if (t.streamDistance(x, z) < 3.2) continue;
+      if (t.lakeDistance(x, z) < WORLD.lake.radius + 3) continue;
+      if (t.slopeAt(x, z) > 0.8) continue;
+      const s = 0.8 + rand() * 1.1;
+      const bucket = bucketFor(x, z).shrub;
+      bucket.m.push(compose(x, t.height(x, z) - 0.05, z, rand() * Math.PI * 2, 0, 0, s, s * (0.8 + rand() * 0.4), s));
+      if (rand() > 0.7) col.setRGB(1.12, 1.0, 0.66);
+      else { const g = 0.75 + rand() * 0.5; col.setRGB(g * 0.85, g, g * 0.78); }
+      bucket.c.push(col.clone());
+      shrubTotal++;
+    }
+
     // ---- rocks, stumps, fallen logs, mushrooms (global, small counts) ----
     for (let i = 0; i < 24000 && rockMats.length < 1700; i++) {
       const a = rand() * Math.PI * 2;
@@ -640,24 +960,32 @@ export class Vegetation {
         radius: CHUNK_SIZE * 0.72,
         trees: [], impostors: [],
         grass: null, grassCount: 0, fern: null, fernCount: 0,
+        shrub: null, shrubCount: 0,
       };
       const chunkTag = `_${b.kx}x${b.kz}`;
-      for (const sp of ['pine', 'spruce', 'birch', 'dead'] as const) {
-        const { m, c } = b.trees[sp];
-        if (m.length === 0) continue;
-        treeTotal += m.length;
-        const kit = this.kits[sp];
+      for (const sp of SPECIES) {
+        const sb = b.trees[sp];
+        const total = sb.all.m.length;
+        if (total === 0) continue;
+        treeTotal += total;
         const isDead = sp === 'dead';
         const near: THREE.InstancedMesh[] = [];
-        const trunk = this.instanced(kit.trunkGeo, kit.trunkMat, m, isDead ? null : c, true, `BV_Trees_${sp}_trunk${chunkTag}`);
-        if (trunk) { this.setChunkBounds(trunk, cx, cy, cz); near.push(trunk); add(trunk); }
-        if (!isDead) {
-          const canopy = this.instanced(kit.canopyGeo, kit.canopyMat, m, c, true, `BV_Trees_${sp}_canopy${chunkTag}`);
-          if (canopy) { this.setChunkBounds(canopy, cx, cy, cz); near.push(canopy); add(canopy); }
+        const kits = this.kits[sp];
+        for (let v = 0; v < kits.length; v++) {
+          const vb = sb.variants[v];
+          if (vb.m.length === 0) continue;
+          const kit = kits[v];
+          const vtag = `${chunkTag}v${v}`;
+          const trunk = this.instanced(kit.trunkGeo, kit.trunkMat, vb.m, isDead ? null : vb.c, true, `BV_Trees_${sp}_trunk${vtag}`);
+          if (trunk) { this.setChunkBounds(trunk, cx, cy, cz); near.push(trunk); add(trunk); }
+          if (!isDead) {
+            const canopy = this.instanced(kit.canopyGeo, kit.canopyMat, vb.m, vb.c, true, `BV_Trees_${sp}_canopy${vtag}`);
+            if (canopy) { this.setChunkBounds(canopy, cx, cy, cz); near.push(canopy); add(canopy); }
+          }
         }
-        const far = this.instanced(this.farGeos[sp], this.farMat, m, c, false, `BV_Trees_${sp}_far${chunkTag}`);
+        const far = this.instanced(this.farGeos[sp], this.farMat, sb.all.m, sb.all.c, false, `BV_Trees_${sp}_far${chunkTag}`);
         if (far) { this.setChunkBounds(far, cx, cy, cz); far.visible = false; add(far); }
-        chunk.trees.push({ near, far, count: m.length });
+        chunk.trees.push({ near, far, count: total });
       }
       if (b.impostor.m.length > 0) {
         impostorTotal += b.impostor.m.length;
@@ -673,6 +1001,10 @@ export class Vegetation {
         const f = this.instanced(this.fernGeo, this.fernMat, b.fern.m, b.fern.c, false, `BV_Ferns${chunkTag}`);
         if (f) { this.setChunkBounds(f, cx, cy, cz); add(f); chunk.fern = f; chunk.fernCount = b.fern.m.length; }
       }
+      if (b.shrub.m.length > 0) {
+        const sh = this.instanced(this.shrubGeo, this.shrubMat, b.shrub.m, b.shrub.c, false, `BV_Shrubs${chunkTag}`);
+        if (sh) { this.setChunkBounds(sh, cx, cy, cz); add(sh); chunk.shrub = sh; chunk.shrubCount = b.shrub.m.length; }
+      }
       this.chunks.push(chunk);
     }
 
@@ -687,9 +1019,10 @@ export class Vegetation {
       impostors: impostorTotal,
       grass: totalGrass,
       ferns: fernTotalAll,
+      shrubs: shrubTotal,
       rocks: rockMats.length,
     };
     // eslint-disable-next-line no-console
-    console.info('[BVForest] vegetation (chunked)', this.stats, 'chunks', this.chunks.length);
+    console.info('[BVForest] vegetation (chunked, branched)', this.stats, 'chunks', this.chunks.length);
   }
 }

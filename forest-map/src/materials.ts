@@ -230,6 +230,82 @@ export function fernTexture(): THREE.CanvasTexture {
 }
 
 /** Water roughness variation (linear, no sRGB). */
+/** Pine/spruce needle cluster card (alpha): twigs with radiating needles. */
+export function pineNeedlesTexture(): THREE.CanvasTexture {
+  return makeTexture(256, (ctx, rand) => {
+    ctx.clearRect(0, 0, 256, 256);
+    for (let b = 0; b < 7; b++) {
+      const x0 = 30 + rand() * 196;
+      const y0 = 40 + rand() * 176;
+      const ang = rand() * Math.PI * 2;
+      const ex = x0 + Math.cos(ang) * 72;
+      const ey = y0 + Math.sin(ang) * 48;
+      ctx.strokeStyle = 'rgba(58,42,26,0.9)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      for (let i = 0; i < 70; i++) {
+        const t = rand();
+        const x = x0 + (ex - x0) * t + (rand() - 0.5) * 12;
+        const y = y0 + (ey - y0) * t + (rand() - 0.5) * 12;
+        const na = ang + (rand() - 0.5) * 1.9 + (rand() > 0.5 ? 0.7 : -0.7);
+        const len = 9 + rand() * 13;
+        const g = 90 + Math.floor(rand() * 90);
+        ctx.strokeStyle = `rgba(${38 + (rand() * 30) | 0},${g},${28 + (rand() * 30) | 0},0.95)`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(na) * len, y + Math.sin(na) * len);
+        ctx.stroke();
+      }
+    }
+  }, 31);
+}
+
+/** Broadleaf cluster card (alpha): overlapping veined leaves on twigs. */
+export function leafTexture(): THREE.CanvasTexture {
+  return makeTexture(256, (ctx, rand) => {
+    ctx.clearRect(0, 0, 256, 256);
+    for (let c = 0; c < 46; c++) {
+      const cx = 20 + rand() * 216;
+      const cy = 20 + rand() * 216;
+      const n = 3 + Math.floor(rand() * 3);
+      for (let i = 0; i < n; i++) {
+        const x = cx + (rand() - 0.5) * 38;
+        const y = cy + (rand() - 0.5) * 38;
+        const w = 9 + rand() * 15;
+        const h = w * (0.55 + rand() * 0.25);
+        const rot = rand() * Math.PI * 2;
+        const g = 95 + Math.floor(rand() * 85);
+        ctx.fillStyle = `rgba(${38 + (rand() * 34) | 0},${g},${26 + (rand() * 26) | 0},0.96)`;
+        ctx.beginPath();
+        ctx.ellipse(x, y, w, h, rot, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(30,44,20,0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x - Math.cos(rot) * w * 0.8, y - Math.sin(rot) * w * 0.8);
+        ctx.lineTo(x + Math.cos(rot) * w * 0.8, y + Math.sin(rot) * w * 0.8);
+        ctx.stroke();
+      }
+    }
+  }, 37);
+}
+
+/** Soft radial blob (mist sprites). No colour space conversion needed. */
+export function softDotTexture(): THREE.CanvasTexture {
+  return makeTexture(128, (ctx) => {
+    const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    grad.addColorStop(0, 'rgba(255,255,255,0.85)');
+    grad.addColorStop(0.55, 'rgba(255,255,255,0.38)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }, 3, false);
+}
+
 export function waterNoiseTexture(): THREE.CanvasTexture {
   const tex = makeTexture(256, (ctx, rand) => {
     ctx.fillStyle = '#808080';

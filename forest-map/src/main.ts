@@ -119,6 +119,7 @@ const SKY: Record<WeatherName, { top: number; horizon: number; bottom: number }>
   dusk: { top: 0x565a7e, horizon: 0xdd9160, bottom: 0x33302c },
   overcast: { top: 0x8fa3ab, horizon: 0xbcc2ba, bottom: 0x424a3e },
   rain: { top: 0x6e7f88, horizon: 0x95a39b, bottom: 0x3a4038 },
+  night: { top: 0x0a1424, horizon: 0x233044, bottom: 0x0a0f0c },
 };
 
 // ---- lights ----
