@@ -6,7 +6,8 @@
 // 2-3 geometry variants each; far LOD is one cheap proxy per species.
 // Placement follows moisture, slope, path distance and forest noise.
 //
-// Performance design: instances are bucketed into 60 m chunks, each
+// Performance design (V3 Phase C): instances are bucketed into 100 m
+// chunks, each
 // with its own InstancedMesh and an explicit bounding sphere, so
 // frustum culling works per chunk (main + shadow passes). A throttled
 // updateChunks() pass toggles visibility by distance, shows near+far
@@ -34,7 +35,7 @@ export interface SpeciesKit {
 type SpeciesKey = 'pine' | 'spruce' | 'birch' | 'oak' | 'dead';
 const SPECIES: SpeciesKey[] = ['pine', 'spruce', 'birch', 'oak', 'dead'];
 const VARIANT_COUNTS: Record<SpeciesKey, number> = { pine: 3, spruce: 3, birch: 3, oak: 2, dead: 2 };
-export const CHUNK_SIZE = 60;
+export const CHUNK_SIZE = 100;
 const CHUNK_ORIGIN = -960;
 
 function coneLayers(layers: Array<[number, number, number]>, cBottom: THREE.Color, cTop: THREE.Color, radial = 7): THREE.BufferGeometry {
@@ -753,7 +754,7 @@ export class Vegetation {
     };
 
     // ---- trees inside the playable 1000 m ----
-    const step = 3.4;
+    const step = 3.1; // V3-C: finer candidate grid = denser forest
     for (let gx = -545; gx <= 545; gx += step) {
       for (let gz = -545; gz <= 545; gz += step) {
         const x = gx + (rand() - 0.5) * 3.1;
@@ -784,7 +785,13 @@ export class Vegetation {
         const yaw = rand() * Math.PI * 2;
         const tilt = (rand() - 0.5) * 0.05;
         const sb = bucketFor(x, z).trees[sp];
-        const variant = Math.floor(rand() * VARIANT_COUNTS[sp]);
+        // V3-C: one geometry variant per species per chunk (hash of the
+        // chunk coords) — near meshes per species drop from up to 6
+        // (3 variants x trunk+canopy) to 2, cutting draw calls ~3x.
+        // Variety is retained across chunks; tint still varies per tree.
+        const ckx = Math.floor((x - CHUNK_ORIGIN) / CHUNK_SIZE);
+        const ckz = Math.floor((z - CHUNK_ORIGIN) / CHUNK_SIZE);
+        const variant = Math.abs((ckx * 73856093) ^ (ckz * 19349663) ^ (SPECIES.indexOf(sp) * 83492791)) % VARIANT_COUNTS[sp];
         const mtx = compose(x, y - 0.15, z, yaw, tilt, (rand() - 0.5) * 0.05, s, s * (0.9 + rand() * 0.25), s);
         const tint = 0.82 + rand() * 0.36;
         col.setRGB(tint, tint * (0.95 + rand() * 0.1), tint * (0.85 + rand() * 0.12));
@@ -816,9 +823,9 @@ export class Vegetation {
     }
 
     // ---- grass tufts (denser in clearings & near paths) ----
-    const capGrass = Math.floor(62000 * grassDensity);
-    for (let gx = -520; gx <= 520 && totalGrass < capGrass; gx += 2.3) {
-      for (let gz = -520; gz <= 520 && totalGrass < capGrass; gz += 2.3) {
+    const capGrass = Math.floor(80000 * grassDensity); // V3-C: more grass (distance-culled)
+    for (let gx = -520; gx <= 520 && totalGrass < capGrass; gx += 1.9) {
+      for (let gz = -520; gz <= 520 && totalGrass < capGrass; gz += 1.9) {
         const x = gx + (rand() - 0.5) * 2.1;
         const z = gz + (rand() - 0.5) * 2.1;
         if (x * x + z * z > 520 * 520) continue;
