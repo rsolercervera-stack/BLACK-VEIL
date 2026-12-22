@@ -62,7 +62,7 @@ void UBVBenchmarkSubsystem::Deinitialize()
 {
 	if (BenchmarkRunCommand)
 	{
-		IConsoleManager::Get().UnregisterConsoleCommand(BenchmarkRunCommand);
+		IConsoleManager::Get().UnregisterConsoleObject(BenchmarkRunCommand, false); // 5.4.4: no UnregisterConsoleCommand
 		BenchmarkRunCommand = nullptr;
 	}
 	Super::Deinitialize();
@@ -145,7 +145,9 @@ void UBVBenchmarkSubsystem::StartInCurrentWorld(float DurationSeconds)
 	BenchmarkCamera->DurationSeconds = DurationSeconds;
 	BenchmarkCamera->OnFinished.AddUniqueDynamic(this, &UBVBenchmarkSubsystem::HandleBenchmarkFinished);
 
-	PlayerController->Possess(BenchmarkCamera);
+	// 5.4.4: a plain AActor cannot be possessed (Possess takes APawn*).
+	// The pawn keeps possession; the benchmark camera is only a view target.
+	PlayerController->SetViewTargetWithBlend(BenchmarkCamera, 0.25f);
 	ExecStatUnit();
 	OnBenchmarkStateChanged.Broadcast(true, 0.f);
 	UE_LOG(LogBlackVeil, Log, TEXT("[BVBenchmark] started (%.1fs). CSV will land in Saved/Benchmarks."), DurationSeconds);
@@ -157,10 +159,11 @@ void UBVBenchmarkSubsystem::HandleBenchmarkFinished(const FString& CsvFilePath)
 
 	if (APlayerController* PlayerController = BenchmarkPlayer.Get())
 	{
-		PlayerController->UnPossess();
+		// Possession never changed during the run (view-target only above),
+		// so blend the view straight back to the player pawn.
 		if (APawn* PawnToRestore = SavedPawn.Get())
 		{
-			PlayerController->Possess(PawnToRestore);
+			PlayerController->SetViewTargetWithBlend(PawnToRestore, 0.25f);
 		}
 	}
 

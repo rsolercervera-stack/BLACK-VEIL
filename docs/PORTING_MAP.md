@@ -262,7 +262,7 @@ assets con los Python de `Tools\Editor` vía `UnrealEditor-Cmd` (una vez compile
   El registro queda como histórico; la web se movió a `legacy-web/` tras esa
   compilación (commit `06640cb`, renombrado puro).
 
-## 15. Registro U2 (jugador + armas tácticas + retroceso + accesorios) — IMPLEMENTADO SIN VALIDAR
+## 15. Registro U2 (jugador + armas tácticas + retroceso + accesorios) — IMPLEMENTADO, PRIMERA COMPILACIÓN DEL PROPIETARIO CON ERRORES CORREGIDOS (ver abajo)
 
 El sandbox sigue sin UE/VS/Windows: nada de U2 está compilado aquí. Validación
 pendiente en el PC del propietario (`Scripts\Build.ps1`); si hay errores de API
@@ -301,6 +301,14 @@ pendiente en el PC del propietario (`Scripts\Build.ps1`); si hay errores de API
   fallback a `ECC_Visibility`); plugin **IK Rig** habilitado (decisión por
   fase); tests nuevos `BLACK VEIL.Weapons.BallisticsMath` y
   `BLACK VEIL.Weapons.AttachmentStateSafe`; comando `Data.TTK`.
+- **Hotfix de firmas API 5.4.4** (errores reales del primer intento de compilación
+  U2 en el PC del propietario; el sandbox no tiene compilador UE y se colaron
+  firmas inexistentes): `UnregisterConsoleCommand` → `UnregisterConsoleObject(ptr, false)`;
+  iteración JSON con el mapa público `Values` en lugar de `GetFieldNames()`
+  (inexistente en 5.4.4) y secciones opcionales con `TryGetObjectField`;
+  cámara de benchmark como view target (`SetViewTargetWithBlend`) en lugar de
+  `Possess()` sobre un `AActor`; `MakeDirectory(path, true)` de 2 parámetros;
+  `Delta` no-const en el pool. Pendiente: recompilación del propietario.
 - **Huecos honestos (no escondidos)**: el kar98 (tipo `projectile`) resuelve
   hitscan con caída por perfil — proyectil con tiempo de vuelo queda para U4;
   la penetración de materiales no se simula en el trace (solo existe el campo

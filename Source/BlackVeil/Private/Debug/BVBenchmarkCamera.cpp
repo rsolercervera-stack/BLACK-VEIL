@@ -87,7 +87,7 @@ FString ABVBenchmarkCamera::BuildCsv() const
 FString ABVBenchmarkCamera::WriteCsvToDisk() const
 {
 	const FString Directory = FPaths::Combine(FPaths::ProjectSavedDir(), OutputSubfolder);
-	IFileManager::Get().MakeDirectory(*Directory, true, true);
+	IFileManager::Get().MakeDirectory(*Directory, true); // 5.4.4: (Path, bTree) only
 
 	const FString Stamp = FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S"));
 	const FString FullPath = FPaths::Combine(Directory, FString::Printf(TEXT("BVBenchmark_%s.csv"), *Stamp));

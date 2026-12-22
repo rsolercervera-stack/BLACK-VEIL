@@ -100,13 +100,16 @@ TSharedPtr<FJsonObject> LoadJsonObject(const FString& FilePath, FString& OutErro
 void AddFloatMap(const TSharedPtr<FJsonObject>& Json, const TCHAR* Name, TMap<FString, float>& OutMap,
 	const FString& SourceLabel, TArray<FString>& OutWarnings)
 {
-	const TSharedPtr<FJsonObject> MapObject = Json->GetObjectField(Name);
-	if (!MapObject.IsValid())
+	TSharedPtr<FJsonObject> MapObject;
+	if (!Json->TryGetObjectField(Name, MapObject) || !MapObject.IsValid())
 	{
 		return;
 	}
-	for (const FString& Key : MapObject->GetFieldNames())
+	// UE 5.4.4 note: FJsonObject exposes its storage as the public Values map;
+	// there is no GetFieldNames() in 5.4.4 — iterate the pairs directly.
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : MapObject->Values)
 	{
+		const FString& Key = Pair.Key;
 		double NumberValue = 0.0;
 		if (!MapObject->TryGetNumberField(Key, NumberValue))
 		{
@@ -147,12 +150,12 @@ void UBVWeaponDataSubsystem::Deinitialize()
 {
 	if (DataReloadCommand)
 	{
-		IConsoleManager::Get().UnregisterConsoleCommand(DataReloadCommand);
+		IConsoleManager::Get().UnregisterConsoleObject(DataReloadCommand, false); // 5.4.4: no UnregisterConsoleCommand
 		DataReloadCommand = nullptr;
 	}
 	if (DataTTKCommand)
 	{
-		IConsoleManager::Get().UnregisterConsoleCommand(DataTTKCommand);
+		IConsoleManager::Get().UnregisterConsoleObject(DataTTKCommand, false); // 5.4.4: no UnregisterConsoleCommand
 		DataTTKCommand = nullptr;
 	}
 	Super::Deinitialize();
@@ -316,8 +319,8 @@ bool UBVWeaponDataSubsystem::ParseWeaponFile(const FString& FilePath, FBVWeaponD
 	}
 	AddFloatMap(Section, TEXT("zoneMultipliers"), OutData.ZoneMultipliers, Label, OutErrors);
 
-	const TSharedPtr<FJsonObject> Penetration = Section->GetObjectField(TEXT("penetration"));
-	if (Penetration.IsValid())
+	TSharedPtr<FJsonObject> Penetration;
+	if (Section->TryGetObjectField(TEXT("penetration"), Penetration) && Penetration.IsValid())
 	{
 		OutData.PenetrationPower = ReadFloatOr(Penetration, TEXT("power"), 0.f);
 		OutData.PenetrationDamageLossPerPen = ReadFloatOr(Penetration, TEXT("damageLossPerPen"), 0.f);
@@ -429,11 +432,12 @@ bool UBVWeaponDataSubsystem::ParseWeaponFile(const FString& FilePath, FBVWeaponD
 	Json->TryGetObjectField(TEXT("model"), Section);
 	Json->TryGetStringField(TEXT("firstPerson"), OutData.ModelFirstPersonPath);
 	Json->TryGetStringField(TEXT("proceduralFallback"), OutData.ModelProceduralFallbackId);
-	const TSharedPtr<FJsonObject> Sockets = Section->GetObjectField(TEXT("sockets"));
-	if (Sockets.IsValid())
+	TSharedPtr<FJsonObject> Sockets;
+	if (Section->TryGetObjectField(TEXT("sockets"), Sockets) && Sockets.IsValid())
 	{
-		for (const FString& SocketName : Sockets->GetFieldNames())
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Sockets->Values)
 		{
+			const FString& SocketName = Pair.Key;
 			OutData.SocketOffsets.Add(SocketName, ReadVector3OrZero(Sockets, *SocketName));
 		}
 	}
@@ -447,14 +451,14 @@ bool UBVWeaponDataSubsystem::ParseWeaponFile(const FString& FilePath, FBVWeaponD
 		}
 	}
 
-	const TSharedPtr<FJsonObject> Animations = Json->GetObjectField(TEXT("animations"));
-	if (Animations.IsValid())
+	TSharedPtr<FJsonObject> Animations;
+	if (Json->TryGetObjectField(TEXT("animations"), Animations) && Animations.IsValid())
 	{
 		OutData.InspectDuration = ReadFloatOr(Animations, TEXT("inspectDuration"), 0.f);
 	}
 
-	const TSharedPtr<FJsonObject> Throwable = Json->GetObjectField(TEXT("throwable"));
-	if (Throwable.IsValid())
+	TSharedPtr<FJsonObject> Throwable;
+	if (Json->TryGetObjectField(TEXT("throwable"), Throwable) && Throwable.IsValid())
 	{
 		Throwable->TryGetStringField(TEXT("itemType"), OutData.ThrowableItemType);
 		OutData.ThrowableFuseTime = ReadFloatOr(Throwable, TEXT("fuseTime"), 0.f);
@@ -482,8 +486,8 @@ bool UBVWeaponDataSubsystem::ParseWeaponFile(const FString& FilePath, FBVWeaponD
 		}
 	}
 
-	const TSharedPtr<FJsonObject> Melee = Json->GetObjectField(TEXT("melee"));
-	if (Melee.IsValid())
+	TSharedPtr<FJsonObject> Melee;
+	if (Json->TryGetObjectField(TEXT("melee"), Melee) && Melee.IsValid())
 	{
 		OutData.MeleeDamage = ReadFloatOr(Melee, TEXT("damage"), 0.f);
 		OutData.MeleeHeavyDamage = ReadFloatOr(Melee, TEXT("heavyDamage"), 0.f);
@@ -531,8 +535,9 @@ bool UBVWeaponDataSubsystem::ParseEnemiesFile(const FString& FilePath, TArray<FS
 		return false;
 	}
 
-	for (const FString& ProfileName : Json->GetFieldNames())
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Json->Values)
 	{
+		const FString& ProfileName = Pair.Key;
 		const TSharedPtr<FJsonObject> Profile = Json->GetObjectField(ProfileName);
 		if (!Profile.IsValid())
 		{

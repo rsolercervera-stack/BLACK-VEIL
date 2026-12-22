@@ -136,7 +136,7 @@ int32 UBVPoolSubsystem::CullFarFrom(const FVector& Center, float CullDistanceCm)
 			{
 				continue;
 			}
-			const FVector Delta = Actor->GetActorLocation() - Center;
+			FVector Delta = Actor->GetActorLocation() - Center; // not const: Z is zeroed below
 			Delta.Z = 0.f;
 			if (Delta.SizeSquared() > CullDistSq)
 			{
