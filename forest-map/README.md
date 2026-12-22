@@ -156,6 +156,82 @@ los colliders de props aún no tienen altura/material por objeto (banda
 genérica), los props son indestructibles, y el daño calculado queda
 expuesto en `WeaponSystem.lastImpact` para los dummies de la Fase 6.
 
+## Armas (Fase 5 — sistema completo data-driven)
+
+Arquitectura: `src/weapons.ts` (WeaponSystem/WeaponManager, máquina de
+estados IDLE/FIRING/RELOADING_TACTICAL/EMPTY/SHELL/CHAMBERING/SWITCHING_IN/OUT/
+SPRINTING/INSPECTING/MELEE/THROWING) + `src/weapons/types.ts` (esquema,
+validación al cargar con error "archivo/campo/valor" y arma inválida
+desactivada sin crashear, bus `HitEvent`/`NoiseEvent` para Fases 6/7/9) +
+`src/weapons/ballistics.ts` (math pura sin three.js: perfiles de daño,
+penetración por material, patrón de recoil, spread+bloom, LOS radial,
+calculadora TTK) + `src/weapons/grenades.ts` (física propia, explosión
+con LOS, humo oclusor). **Añadir un arma = un JSON en
+`src/config/weapons/`** (ver `_schema.json`); el `.glb` opcional iría en
+`assets/models/weapons/<id>.glb` (hoy no hay binarios en el repo: se usa
+el fallback procedural detallado con la misma ruta reservada).
+
+Set jugable (10): AK-47 (600 rpm, 3 disparos pecho cerca), M4A1 (800 rpm,
+4 disparos, la equilibrada), MP5 (800 rpm, domina <30 m y cae mucho),
+M249 (750 rpm, cargador 100, recarga 5.5 s), Kar98k de cerrojo (proyectil
+real 850 m/s con caída >200 m, mira 6×/8×/12× con rueda, respiración
+Lissajous con Shift para contener ~4.5 s + jadeo, cerrojo 1.3 s), Remington
+870 (8 perdigones independientes, bomba 0.85 s, recarga cartucho a
+cartucho interrumpible), Glock 17 (17+1), Desert Eagle (7+1, daño 55),
+cuchillo (ligero 55 / pesado con lunge 100; el backstab instantáneo se
+activa con los dummies de Fase 6) y granadas de frag (mecha 3.5 s
+cocinable, daño radial con LOS) y humo (nube ~5 m/15 s que bloquea la
+visión de bots y tiñe la pantalla del jugador dentro de la nube).
+
+Accesorios (5, en `src/config/attachments/`, cambian stats + modelo +
+sonido): punto rojo, ACOG 4×, supresor (sin crack, −45 % volumen, flash
+casi nulo), empuñadura vertical y cargador extendido. Se equipan por arma
+con **`U`** (panel con presets Asalto/Rastreador/Francotirador/Cuerpo a
+cuerpo) y persisten en `localStorage`. Controles: `1/2` ciclan
+primarias/secundarias, `3`/`V` cuchillo, rueda cambiar (o zoom si estás
+en la mira), `Tab` arma anterior, `B` modo de fuego, `F` inspeccionar,
+`G`/`T` granadas (mantener G cocina), `R` recargar, `Shift` corriendo
+(frenado al soltar: sprint-to-fire) o conteniendo respiración en la mira;
+`Q/E` siguen siendo lean y el vuelo debug pasa a `` ` `` (tecla ~).
+Progreso en `F1`: panel con estado, spread/bloom, patrón de recoil y TTK
+del arma actual. Cajas de munición en las 6 zonas reponen reserva y
+granadas al tocarlas (reaparecen a los 20 s).
+
+### Tabla TTK calculada (Fase 5H)
+
+Generada con `node scripts/ttk.mjs` (misma math que el juego y que los
+tests); salud 100 PV. Formato: tiempo hasta matar · disparos × daño.
+
+| Arma | 10 m pecho | 10 m cabeza | 30 m pecho | 60 m pecho | 100 m pecho |
+|---|---:|---:|---:|---:|---:|
+| AK-47 | 0.20s · 3×36 | 0.10s · 2×90 | 0.20s · 3×35 | 0.30s · 4×26 | 0.40s · 5×23 |
+| M4A1 | 0.22s · 4×28 | 0.07s · 2×70 | 0.22s · 4×28 | 0.22s · 4×26 | 0.30s · 5×23 |
+| MP5 | 0.30s · 5×24 | 0.07s · 2×60 | 0.38s · 6×18 | 0.53s · 8×14 | 0.60s · 9×11 |
+| M249 SAW | 0.24s · 4×26 | 0.08s · 2×65 | 0.24s · 4×26 | 0.32s · 5×25 | 0.32s · 5×22 |
+| Kar98k | 0.00s · 1×110 | 0.00s · 1×274 | 0.00s · 1×109 | 0.00s · 1×107 | 0.00s · 1×105 |
+| Remington 870 | 0.00s · 1×104 | 0.00s · 1×260 | 1.70s · 3×40 | 5.10s · 7×16 | 5.10s · 7×16 |
+| Glock 17 | 0.67s · 5×22 | 0.17s · 2×55 | 0.83s · 6×17 | 1.00s · 7×15 | 1.00s · 7×15 |
+| Desert Eagle | 0.25s · 2×55 | 0.00s · 1×138 | 0.25s · 2×51 | 0.50s · 3×44 | 0.50s · 3×40 |
+
+Tests: `npm test` (17 tests vitest: validación de todos los JSON, curva
+de daño, cadencia exacta con frames largos, determinismo de recoil con
+semilla, penetración, daño radial + LOS, nichos TTK). Audio 100 %
+sintetizado por capas (crack+cuerpo+thump por clase, supresor apagado,
+eco en sniper/escopeta, explosión con sordera temporal y tinnitus);
+sin samples descargados. Rendimiento de armas: efectos con pools
+(cero allocs por disparo salvo el array de impactos del raycast), el
+viewmodel añade <60 draw calls diminutas solo del arma visible.
+
+**Huecos honestos de Fase 5:** sin assets `.glb`/de audio en el repo (todo
+procedural, rutas reservadas); la mira del sniper es overlay CSS (sin
+segunda cámara: más barato y nítido) y el glint queda para los bots
+(Fase 7, no hay oponente aún); el hot-reload en dev es el de Vite
+(recarga la página al editar un JSON, no hay swap en caliente);
+la salud del jugador llega en Fase 9 (hoy la explosión aplica shake de
+cámara vía `HitEvent` + hook `onPlayerDamaged`); el daño a enemigos usa
+el hook `victimRaycast` listo para los dummies de Fase 6; props
+indestructibles y colliders con bandas genéricas (§ Fase 4).
+
 ## Estructura
 
 ```
@@ -170,7 +246,10 @@ src/
   props.ts          estructuras (fusionadas por material), colisiones, marcadores
   player.ts         controlador FPS (colisiones, pisadas, linterna, vuelo)
   hud.ts            brújula, minimapa con relieve, FPS, mensajes
-  audio.ts          ambiente WebAudio (viento, pájaros, río, pasos)
+  audio.ts          ambiente WebAudio (viento, pájaros, río, pasos) + disparos sintetizados por capas (5F)
+  weapons.ts        sistema de armas completo (5A-5G): estados, fuego, viewmodels, accesorios
+  weapons/          types.ts (esquema/HitEvent), ballistics.ts (math pura), grenades.ts (frag/humo)
+  config/weapons/   un JSON por arma (11) + _schema.json; config/attachments/ 5 accesorios
   effects.ts        motas, hojas, lluvia y humo
 vite.config.js      servidor dev/preview (host abierto para preview)
 ```
