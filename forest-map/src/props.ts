@@ -520,6 +520,9 @@ export function buildForestProps(terrain: Terrain, seed: number): PropsResult {
     lamp.position.set(x, gy + 2.1, z + 4.4);
     b.group.add(lamp);
     flags.push(flagMarker(b, x + 9, z - 10, 0xe8e8e8));
+    // cabin approach sandbag lines (domination point cover)
+    sandbagWall(b, x - 2, z + 15, 0.25, 6);
+    sandbagWall(b, x + 3, z - 14, -0.2, 5);
     bombSites.push(bombSite(b, x + 30, z - 16));
   }
 
@@ -806,23 +809,82 @@ export function buildForestProps(terrain: Terrain, seed: number): PropsResult {
   }
 
   // ================= ROUTE COVER CLUSTERS =================
-  // Fallen logs / crate + barrel clusters along the main path so the
-  // 5-10 m cover rhythm holds on the advance routes.
+  // Fallen logs / crate + barrel clusters. Phase 3 (tactical design):
+  // hand-placed spots near the objectives plus lane sampling every
+  // ~24 m on the main route and ~34 m on the east/west flanks, so
+  // advances between zones always have cover within a short sprint.
+  // (All geometry merges by material later: extra clusters are free
+  // in draw calls.)
   {
+    const clusterAt = (cx: number, cz: number, ry: number): void => {
+      const gy = b.gy(cx, cz);
+      b.cyl(MAT.bark, 0.26, 0.3, 3.6, 8, cx, gy + 0.28, cz, ry, 0, Math.PI / 2);
+      const roll = b.rand();
+      if (roll < 0.55) {
+        b.box(MAT.woodDark, 0.85, 0.85, 0.85, cx + Math.cos(ry) * 1.7, gy + 0.43, cz - Math.sin(ry) * 1.7, ry + 0.3);
+      } else if (roll < 0.82) {
+        barrel(b, cx + Math.cos(ry) * 1.7, cz - Math.sin(ry) * 1.7);
+      }
+      b.circle(cx, cz, 1.6);
+    };
     const coverSpots: Array<[number, number, number]> = [
       [26, 420, 0.4], [-16, 368, 1.2], [14, 322, 2.2], [-20, 262, 0.8],
       [16, 205, 1.7], [-14, 118, 0.2], [18, 62, 2.6], [-16, -42, 1.1],
       [12, -128, 0.6], [-20, -215, 2.0], [14, -298, 0.9], [-8, -360, 1.5],
       [120, 360, 0.5], [150, 210, 1.9], [-120, 350, 2.4], [-140, 180, 0.7],
     ];
-    for (const [cx, cz, ry] of coverSpots) {
-      const gy = b.gy(cx, cz);
-      const log = b.cyl(MAT.bark, 0.26, 0.3, 3.6, 8, cx, gy + 0.28, cz, ry, 0, Math.PI / 2);
-      void log;
-      b.box(MAT.woodDark, 0.85, 0.85, 0.85, cx + Math.cos(ry) * 1.7, gy + 0.43, cz - Math.sin(ry) * 1.7, ry + 0.3);
-      if (b.rand() > 0.5) barrel(b, cx - Math.cos(ry) * 1.6, cz + Math.sin(ry) * 1.6);
-      b.circle(cx, cz, 1.6);
-    }
+    for (const [cx, cz, ry] of coverSpots) clusterAt(cx, cz, ry);
+
+    // lane sampling along the three ground routes (same polylines the
+    // terrain uses for its dirt tracks)
+    const resample = (pts: Array<[number, number]>, stepM: number): Array<[number, number]> => {
+      const out: Array<[number, number]> = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, az] = pts[i];
+        const [bx2, bz2] = pts[i + 1];
+        const segLen = Math.hypot(bx2 - ax, bz2 - az);
+        const steps = Math.max(1, Math.floor(segLen / stepM));
+        for (let sIdx = 0; sIdx < steps; sIdx++) {
+          const t = sIdx / steps;
+          out.push([ax + (bx2 - ax) * t, az + (bz2 - az) * t]);
+        }
+      }
+      out.push(pts[pts.length - 1]);
+      return out;
+    };
+    const laneCover = (pts: Array<[number, number]>, spacing: number): void => {
+      const line = resample(pts, 3);
+      const pads: Array<[number, number, number]> = [[35, 395, 44], [-30, -385, 46], [0, 0, 34]];
+      let side = 1;
+      let acc = spacing * 0.5;
+      for (let i = 1; i < line.length - 1; i++) {
+        acc += 3;
+        if (acc < spacing) continue;
+        acc = 0;
+        const [cx0, cz0] = line[i];
+        const [qx, qz] = line[Math.min(line.length - 1, i + 2)];
+        const [px0, pz0] = line[Math.max(0, i - 2)];
+        let ux = qx - px0;
+        let uz = qz - pz0;
+        const ul = Math.hypot(ux, uz) || 1;
+        ux /= ul; uz /= ul;
+        const off = side * (3.6 + b.rand() * 2.4);
+        const cx = cx0 - uz * off;
+        const cz = cz0 + ux * off;
+        side = -side;
+        if (pads.some(([px2, pz2, pr]) => Math.hypot(cx - px2, cz - pz2) < pr)) continue;
+        if (Math.abs(cz - 302) < 20 && Math.abs(cx) < 12) continue; // bridge
+        clusterAt(cx, cz, Math.atan2(ux, uz) + (b.rand() - 0.5) * 0.8);
+      }
+    };
+    laneCover(
+      [[8, 475], [18, 425], [30, 398], [16, 352], [0, 302], [-6, 242], [-4, 140], [0, 20], [-8, -90], [-16, -200], [-26, -310], [-30, -385], [-30, -452]],
+      24,
+    );
+    laneCover([[60, 440], [120, 425], [170, 355], [185, 250], [150, 130], [95, 40], [45, -40]], 34);
+    laneCover([[-70, 445], [-140, 430], [-170, 300], [-150, 140], [-95, 30], [-45, -60], [-28, -180]], 34);
+    // east flank watchtower (second overwatch position on the map)
+    buildWatchtower(b, 132, 54);
   }
 
   // spawn pads (subtle rings)
