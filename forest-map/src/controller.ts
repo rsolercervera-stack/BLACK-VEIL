@@ -37,6 +37,10 @@ export class CombatController {
   kills = 0;
   // callbacks wired by main
   onMessage: ((text: string) => void) | null = null;
+  /** Phase G: positional bot-shot audio hook (wired in main). */
+  onBotShot: ((bot: Bot, from: THREE.Vector3) => void) | null = null;
+  /** Phase G: near-miss crack hook. */
+  onPlayerHit: ((dmg: number, zone: HitZone, fromPoint: THREE.Vector3) => void) | null = null;
   onPlayerDeath: (() => void) | null = null;
   onBotDeath: ((bot: Bot) => void) | null = null;
 
@@ -106,7 +110,8 @@ export class CombatController {
     }
   }
 
-  damagePlayer(dmg: number, zone: HitZone, _fromPoint: THREE.Vector3): void {
+  damagePlayer(dmg: number, zone: HitZone, fromPoint: THREE.Vector3): void {
+    this.onPlayerHit?.(dmg, zone, fromPoint);
     if (this.health.dead) return;
     this.health.value = Math.max(0, this.health.value - dmg);
     this.health.regenTimer = 0;
@@ -139,11 +144,7 @@ export class CombatController {
         patrol, initialState,
         characterOpts: role === 'ally' ? { uniform: 0x3d4a55, vest: 0x22282e, helmet: 0x2c3844 } : {},
       });
-      bot.onShoot = (b, from, hit, dist) => {
-        void b; void hit; void dist;
-        // positional shot sound via the shared audio (Phase G expands)
-        this.playBotShot(from);
-      };
+      bot.onShoot = (b, from) => { this.onBotShot?.(b, from); };
       this.bots.push(bot);
       return bot;
     };
@@ -156,14 +157,6 @@ export class CombatController {
     // by targeting the same enemies; campaign orders come in Phase H)
     mk(-18, 30, 8, 'm4a1', 'ally');
     void this.rand;
-  }
-
-  private playBotShot(_from: THREE.Vector3): void {
-    // Audio positional shots land in Phase G; distance attenuation here
-    // keeps the battlefield audible without stealing the player's mix.
-    const d = _from.distanceTo(this.player.feet);
-    if (d > 160) return;
-    // (main wires the real positional shot; this hook only logs nothing)
   }
 
   update(dt: number): void {

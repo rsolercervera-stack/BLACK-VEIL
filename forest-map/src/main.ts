@@ -174,6 +174,16 @@ let playerBody: PlayerBody;
 let combat: CombatController;
 let thirdPerson = false;
 let photoMode = false;
+let barkShownAt = -99;
+let curT = 0;
+let subtitleUntil = 0;
+function showSubtitle(text: string, dur = 3): void {
+  const sub = document.getElementById('subtitle');
+  if (!sub) return;
+  sub.textContent = text;
+  sub.style.display = 'block';
+  subtitleUntil = curT + dur;
+}
 let lastBodyGun: THREE.Group | null = null;
 
 // ---- Phase B: baked lightmaps fetched during loading (precarga total) ----
@@ -381,6 +391,14 @@ async function init(): Promise<void> {
   combat = new CombatController(scene, terrain, player, weapons, document.getElementById('dmgVin'));
   combat.spawnDefaultRoster();
   combat.onMessage = (t) => hud.message(t);
+  combat.onBotShot = (bot, from) => {
+    const KIND: Record<string, string> = { ak47: 'rifle_heavy', m4a1: 'rifle', mp5: 'smg', kar98: 'sniper', rem870: 'shotgun', glock17: 'pistol', m249: 'rifle_heavy' };
+    audio.shotAt(KIND[bot.def.weaponId] ?? 'rifle', from);
+  };
+  combat.onPlayerHit = (_dmg, zone, fromPoint) => {
+    const d = fromPoint.distanceTo(player.feet);
+    if (zone === 'head' || _dmg > 2) audio.crack(d);
+  };
   combat.onPlayerDeath = () => {
     hud.message('Has muerto — respawn en el sur (7)');
     combat.heal(100);
@@ -662,6 +680,7 @@ function gpuTimerPoll(): void {
 function animateFrame(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
+  curT = t;
   renderer.info.reset();
   gpuTimerPoll();
   // dynamic resolution adaptation (0.5 s steps, after the grace timer)
@@ -681,6 +700,8 @@ function animateFrame(): void {
   player.update(dt);
   weapons.update(dt, t);
   combat.update(dt);
+  audio.setListener(player.feet.x, player.feet.z, player.yaw);
+  audio.setTension(combat.nearestHostileAwareness());
   {
     const hp = document.getElementById('hpbar');
     const fill = document.getElementById('hpFill');
@@ -692,6 +713,14 @@ function animateFrame(): void {
     }
   }
   {
+    // radio barks -> subtitles (Phase G): first-contact bark per engage
+    const aw = combat.nearestHostileAwareness();
+    if (aw > 0.92 && !barkShownAt || (aw > 0.92 && t - barkShownAt > 14)) {
+      barkShownAt = t;
+      showSubtitle('⚠ ¡Contacto! — hostiles alertados', 2.6);
+    }
+    const sub = document.getElementById('subtitle');
+    if (sub && t > subtitleUntil) sub.style.display = 'none';
     const wg = weapons.currentGroup();
     if (wg !== lastBodyGun) { lastBodyGun = wg; playerBody.setWeapon(wg); }
     playerBody.update(dt, player, thirdPerson);

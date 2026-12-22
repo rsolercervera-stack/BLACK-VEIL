@@ -16,6 +16,14 @@ export class ForestAudio {
   private shotBuf: AudioBuffer | null = null;
   private rand: () => number;
   volume = 0.7;
+  // ---- Phase G spatial bus ----------------------------------------
+  private revIn: GainNode | null = null;          // convolver send
+  private listener = { x: 0, z: 0, yaw: 0 };
+  private musicGain: GainNode | null = null;
+  private musicFilter: BiquadFilterNode | null = null;
+  private tension = 0;
+  /** Cabin interior zone (walls muffle exterior shots; Phase G). */
+  private static CABIN = { x: 0, z: 0, inner: 9, outer: 24 };
 
   constructor(seed: number) {
     this.rand = mulberry32(seed + 9000);
@@ -60,6 +68,40 @@ export class ForestAudio {
       this.streamGain.gain.value = 0;
       streamSrc.connect(streamFilter).connect(this.streamGain).connect(this.master);
       streamSrc.start();
+
+      // convolver reverb (generated impulse: decaying noise, 1.7 s)
+      const conv = this.ctx.createConvolver();
+      const impLen = Math.floor(this.ctx.sampleRate * 1.7);
+      const imp = this.ctx.createBuffer(2, impLen, this.ctx.sampleRate);
+      for (let chn = 0; chn < 2; chn++) {
+        const d = imp.getChannelData(chn);
+        for (let i = 0; i < impLen; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / impLen, 2.6) * 0.6;
+      }
+      conv.buffer = imp;
+      const revOut = this.ctx.createGain();
+      revOut.gain.value = 0.5;
+      conv.connect(revOut).connect(this.master);
+      this.revIn = this.ctx.createGain();
+      this.revIn.gain.value = 0.55;
+      this.revIn.connect(conv);
+
+      // tension music: two detuned triangle drones + fifth, lowpassed;
+      // gain follows combat awareness (setTension). Silent at peace.
+      this.musicFilter = this.ctx.createBiquadFilter();
+      this.musicFilter.type = 'lowpass';
+      this.musicFilter.frequency.value = 320;
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = 0;
+      this.musicFilter.connect(this.musicGain).connect(this.master);
+      for (const [freq, g] of [[55, 0.5], [55.9, 0.5], [110, 0.22], [164.8, 0.14]] as Array<[number, number]>) {
+        const o = this.ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.value = freq;
+        const og = this.ctx.createGain();
+        og.gain.value = g;
+        o.connect(og).connect(this.musicFilter);
+        o.start();
+      }
 
       this.nextBird = this.ctx.currentTime + 2;
     } catch {
@@ -324,6 +366,113 @@ export class ForestAudio {
     src.connect(f).connect(g).connect(this.master);
     src.start(t, Math.random() * 0.5);
     src.stop(t + 0.4);
+  }
+
+  /** Feed the listener transform every frame (Phase G spatial bus). */
+  setListener(x: number, z: number, yaw: number): void {
+    this.listener.x = x; this.listener.z = z; this.listener.yaw = yaw;
+  }
+
+  /** Tension 0..1 from enemy awareness; drives the drone music. */
+  setTension(v: number): void {
+    this.tension = Math.max(0, Math.min(1, v));
+    if (this.ctx && this.musicGain && this.musicFilter) {
+      const t = this.ctx.currentTime;
+      const g = this.tension * this.tension * 0.16;
+      this.musicGain.gain.setTargetAtTime(g, t, 0.8);
+      this.musicFilter.frequency.setTargetAtTime(240 + this.tension * 700, t, 0.8);
+    }
+  }
+
+  private inCabin(x: number, z: number): boolean {
+    const C = ForestAudio.CABIN;
+    const dx = x - C.x; const dz = z - C.z;
+    return dx * dx + dz * dz < C.inner * C.inner;
+  }
+
+  /**
+   * Positional gunshot for bots/other sources: speed-of-sound delay,
+   * inverse-distance gain, air absorption lowpass, stereo pan from the
+   * listener yaw, wall muffling through the cabin zone, and a reverb
+   * send that blooms indoors. The player's own weapon stays direct.
+   */
+  shotAt(kind: string, from: { x: number; y: number; z: number }, opts: { suppressed?: boolean; volume?: number } = {}): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const dx = from.x - this.listener.x;
+    const dz = from.z - this.listener.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 420) return; // beyond battlefield audibility
+    const delay = Math.min(1.2, dist / 343);
+    const t = ctx.currentTime + delay;
+    const vol = (opts.volume ?? 1) * (opts.suppressed ? 0.45 : 1) / (1 + dist * 0.028);
+    const srcIn = this.inCabin(from.x, from.z);
+    const lisIn = this.inCabin(this.listener.x, this.listener.z);
+    const throughWall = srcIn !== lisIn;
+    // pan: source direction vs listener facing (yaw 0 faces -Z)
+    const ang = Math.atan2(-dx, -dz) - this.listener.yaw;
+    let pan = Math.sin(ang) * Math.min(1, dist / 14);
+    pan = Math.max(-0.92, Math.min(0.92, pan));
+    const P: Record<string, { dur: number; lp: number; gain: number }> = {
+      rifle: { dur: 0.2, lp: 3000, gain: 0.55 },
+      rifle_heavy: { dur: 0.26, lp: 2100, gain: 0.66 },
+      smg: { dur: 0.13, lp: 3600, gain: 0.46 },
+      pistol: { dur: 0.14, lp: 3400, gain: 0.48 },
+      shotgun: { dur: 0.32, lp: 1800, gain: 0.74 },
+      sniper: { dur: 0.36, lp: 4200, gain: 0.8 },
+    };
+    const prm = P[kind] ?? P.rifle!;
+    // air absorption + wall muffle
+    let lp = prm.lp / (1 + dist * 0.012);
+    if (throughWall) lp *= 0.32;
+    if (opts.suppressed) lp *= 0.3;
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise();
+    src.playbackRate.value = 0.95 + Math.random() * 0.1;
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(lp, t);
+    filt.frequency.exponentialRampToValueAtTime(Math.max(110, lp * 0.12), t + prm.dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(prm.gain * vol * (throughWall ? 0.55 : 1), t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + prm.dur + 0.06);
+    src.connect(filt);
+    // routing: dry -> pan -> master; wet -> convolver (zone-scaled)
+    let head: AudioNode = g;
+    filt.connect(g);
+    if (ctx.createStereoPanner) {
+      const pn = ctx.createStereoPanner();
+      pn.pan.value = pan;
+      head.connect(pn).connect(this.master);
+    } else {
+      head.connect(this.master);
+    }
+    if (this.revIn) {
+      const wet = ctx.createGain();
+      wet.gain.value = (lisIn ? 0.5 : 0.16) * (1 / (1 + dist * 0.01));
+      g.connect(wet).connect(this.revIn);
+    }
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + prm.dur + 0.12);
+  }
+
+  /** Supersonic crack when a near miss snaps past the player's head. */
+  crack(dist: number): void {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.whiteNoise();
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2600;
+    const g = ctx.createGain();
+    const v = Math.max(0.04, 0.5 / (1 + dist * 0.05));
+    g.gain.setValueAtTime(v, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    src.connect(hp).connect(g).connect(this.master);
+    src.start(t, Math.random() * 0.4);
+    src.stop(t + 0.08);
   }
 
   /** Explosion boom + (when close) temporary deafening. */
