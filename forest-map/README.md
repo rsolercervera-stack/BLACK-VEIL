@@ -112,8 +112,12 @@ Arquitectura (HOTFIX-perf, medida con harness de escena en Node: mismo scatter):
   seguimiento del sol, al togglear casters LOD o al cambiar calidad/clima.
 - **Resolución dinámica**: si el frame time medio supera ~19 ms, la escala de render
   baja en pasos del 12 % (mínimo 55 % del cap del preset) y sube cuando hay margen.
-- **Profiler con `P`**: FPS, ms/frame, draw calls, triángulos, instancias visibles y
-  escala dinámica en pantalla para medir en tu máquina.
+- **Profiler con `P`** (panel de Fase 0): FPS, ms CPU y ms GPU
+  (`EXT_disjoint_timer_query_webgl2` si existe), draw calls, triángulos, instancias
+  visibles, escala dinámica, resolución interna/DPR, geometrías/texturas/programas en
+  memoria (`renderer.info`) y string del renderer WebGL — con aviso visible si se
+  detecta renderizado por software (SwiftShader/llvmpipe), caso en el que ningún preset
+  compensará: hay que activar la aceleración por hardware del navegador.
 - Presets de calidad: píxel ratio 1–2, sombras 1024/2048/off, densidad de vegetación
   0,4×–1,45×, distancias de dibujo/LOD/sombra por preset, bloom on/off, partículas.
   Objetivo de diseño: 60 FPS a 1080p en GPU media-alta (RTX 3060) con el preset Alto;

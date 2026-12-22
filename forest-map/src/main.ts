@@ -62,6 +62,24 @@ renderer.info.autoReset = false; // profiler reads whole-frame totals
 function requestShadowUpdate(): void {
   renderer.shadowMap.needsUpdate = true;
 }
+
+// ---- GPU identity (phase-0 panel): name the real renderer so a
+// software/integrated fallback is visible instead of guessed. ----
+const glCtx = renderer.getContext();
+interface DebugRendererInfoExt { UNMASKED_RENDERER_WEBGL: number; UNMASKED_VENDOR_WEBGL: number; }
+const debugRendererExt = glCtx.getExtension('WEBGL_debug_renderer_info') as unknown as DebugRendererInfoExt | null;
+const GPU_RENDERER = debugRendererExt
+  ? String(glCtx.getParameter(debugRendererExt.UNMASKED_RENDERER_WEBGL))
+  : String(glCtx.getParameter(glCtx.RENDERER));
+const GPU_VENDOR = debugRendererExt
+  ? String(glCtx.getParameter(debugRendererExt.UNMASKED_VENDOR_WEBGL))
+  : String(glCtx.getParameter(glCtx.VENDOR));
+const SOFTWARE_RENDERER = /swiftshader|llvmpipe|software|basic render|angle \(google/i.test(GPU_RENDERER);
+if (SOFTWARE_RENDERER) {
+  console.warn(`[BVForest] RENDER POR SOFTWARE detectado: ${GPU_RENDERER} (${GPU_VENDOR}). Ningún preset compensará esto: activa la aceleración por hardware en el navegador.`);
+}
+interface GpuTimerExt { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number; }
+const gpuTimerExt = glCtx.getExtension('EXT_disjoint_timer_query_webgl2') as unknown as GpuTimerExt | null;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -287,6 +305,9 @@ async function init(): Promise<void> {
   player.teleport(SPAWNS.south.x, SPAWNS.south.z, SPAWNS.south.yawDeg);
 
   hud = new Hud(terrain, props.flags, props.bombSites);
+  if (SOFTWARE_RENDERER) {
+    hud.message('GPU POR SOFTWARE DETECTADA — activa la aceleración por hardware del navegador (detalle con P)', 14);
+  }
   player.onLockChange = (locked) => {
     hudEl.classList.toggle('on', locked);
     overlay.classList.toggle('on', !locked);
@@ -396,10 +417,48 @@ function animate(): void {
   }
 }
 
+// ---- optional GPU frame timing (EXT_disjoint_timer_query_webgl2) ----
+// Only runs while the profiler is open; every step is guarded so a
+// missing/buggy extension can never break rendering.
+const gl2 = glCtx as WebGL2RenderingContext;
+let gpuQuery: WebGLQuery | null = null;
+let gpuMs = -1;
+function gpuTimerBegin(): boolean {
+  if (!perfOn || !gpuTimerExt || gpuQuery) return false;
+  try {
+    gpuQuery = gl2.createQuery();
+    if (!gpuQuery) return false;
+    gl2.beginQuery(gpuTimerExt.TIME_ELAPSED_EXT, gpuQuery);
+    return true;
+  } catch {
+    gpuQuery = null;
+    return false;
+  }
+}
+function gpuTimerEnd(active: boolean): void {
+  if (!active || !gpuTimerExt || !gpuQuery) return;
+  try { gl2.endQuery(gpuTimerExt.TIME_ELAPSED_EXT); } catch { /* ignore */ }
+}
+function gpuTimerPoll(): void {
+  if (!gpuTimerExt || !gpuQuery) return;
+  try {
+    const available = gl2.getQueryParameter(gpuQuery, gl2.QUERY_RESULT_AVAILABLE) as boolean;
+    if (available) {
+      const disjoint = gl2.getParameter(gpuTimerExt.GPU_DISJOINT_EXT) as boolean;
+      if (!disjoint) gpuMs = (gl2.getQueryParameter(gpuQuery, gl2.QUERY_RESULT) as number) / 1e6;
+      gl2.deleteQuery(gpuQuery);
+      gpuQuery = null;
+    }
+  } catch {
+    gpuQuery = null;
+  }
+}
+
 function animateFrame(): void {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
   renderer.info.reset();
+  gpuTimerPoll();
   // dynamic resolution adaptation (0.5 s steps, after the grace timer)
   if (dt > 0) frameMsEma += (dt * 1000 - frameMsEma) * 0.05;
   dynTimer -= dt;
@@ -454,6 +513,7 @@ function animateFrame(): void {
   hud.update(dt, p.x, p.z, player.yaw, player.yawDeg(), performance.now() / 1000);
 
   const q = QUALITIES[config.quality];
+  const gpuTimed = gpuTimerBegin();
   if (q.bloom && composer && !composerBroken) {
     try {
       composer.render();
@@ -478,6 +538,7 @@ function animateFrame(): void {
   } else {
     renderer.render(scene, camera);
   }
+  gpuTimerEnd(gpuTimed);
 
   if (perfOn && perfEl) {
     perfTimer -= dt;
@@ -486,11 +547,17 @@ function animateFrame(): void {
       const info = renderer.info.render;
       const qNow = QUALITIES[config.quality];
       const fps = frameMsEma > 0 ? Math.round(1000 / frameMsEma) : 0;
+      const mem = renderer.info.memory;
+      const programCount = (renderer.info as unknown as { programs?: unknown[] }).programs?.length ?? -1;
       perfEl.textContent =
-        `PERF (P)  ${fps} FPS · ${frameMsEma.toFixed(1)} ms/frame\n` +
+        `PERF (P)  ${fps} FPS · ${frameMsEma.toFixed(1)} ms CPU${gpuMs >= 0 ? ` · ${gpuMs.toFixed(1)} ms GPU` : ' · GPU n/a'}\n` +
         `Draw calls: ${info.calls}   Tris: ${Math.round(info.triangles / 1000)}k\n` +
         `Instancias visibles (chunks): ${vegetation.visibleInstances.toLocaleString()}\n` +
         `Res. dinámica: ${(dynScale * 100).toFixed(0)}% (${config.dynamicResolution ? 'on' : 'off'})\n` +
+        `Canvas: ${renderer.domElement.width}×${renderer.domElement.height} · DPR ${devicePixelRatio || 1}\n` +
+        `Geometrías: ${mem.geometries} · Texturas: ${mem.textures}${programCount >= 0 ? ` · Programas: ${programCount}` : ''}\n` +
+        `GPU: ${GPU_RENDERER}\n` +
+        (SOFTWARE_RENDERER ? '⚠ RENDER POR SOFTWARE — activa la aceleración por hardware\n' : '') +
         `Calidad: ${qNow.label} · Sombras: ${renderer.shadowMap.autoUpdate ? 'auto' : 'bajo demanda'} · Bloom: ${qNow.bloom && !composerBroken ? 'on' : 'off'}`;
     }
   }
