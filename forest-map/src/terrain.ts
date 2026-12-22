@@ -64,6 +64,11 @@ export class Terrain {
   private foamMat: THREE.MeshBasicMaterial | null = null;
   private mistSprites: THREE.Sprite[] = [];
   segPerp = new THREE.Vector2();
+  // Phase B baked light grid (from `npm run bake`): Uint8 multiplier
+  // over [-extent, extent]^2, sampled per-vertex into tile colours.
+  private bakedData: Uint8Array | null = null;
+  private bakedSize = 0;
+  private bakedExtent = 0;
 
   constructor(seed: number) {
     this.noise = new SimplexNoise(seed);
@@ -318,6 +323,7 @@ export class Terrain {
           }
         }
         const geo = new THREE.BufferGeometry();
+        geo.userData.baseColors = tcolors.slice(); // V3 bake reapplies from here
         geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
         geo.setAttribute('normal', new THREE.BufferAttribute(tnormals, 3));
         geo.setAttribute('color', new THREE.BufferAttribute(tcolors, 3));
@@ -334,6 +340,51 @@ export class Terrain {
     group.add(this.mesh);
     group.add(this.buildWaters());
     return group;
+  }
+
+  /** Apply (or clear) the baked light grid: vertex colours = base × bake. */
+  setBaked(data: Uint8Array | null, size = 0, extent = 0): void {
+    this.bakedData = data;
+    this.bakedSize = size;
+    this.bakedExtent = extent;
+    if (!this.mesh) return;
+    for (const child of this.mesh.children) {
+      const mesh = child as THREE.Mesh;
+      const geo = mesh.geometry as THREE.BufferGeometry;
+      const base = geo.userData.baseColors as Float32Array | undefined;
+      if (!base) continue;
+      const posAttr = geo.attributes.position as THREE.BufferAttribute;
+      const colAttr = geo.attributes.color as THREE.BufferAttribute;
+      const pos = posAttr.array as Float32Array;
+      const col = colAttr.array as Float32Array;
+      for (let i = 0; i < posAttr.count; i++) {
+        const mult = this.sampleBaked(pos[i * 3], pos[i * 3 + 2]);
+        col[i * 3] = base[i * 3] * mult;
+        col[i * 3 + 1] = base[i * 3 + 1] * mult;
+        col[i * 3 + 2] = base[i * 3 + 2] * mult;
+      }
+      colAttr.needsUpdate = true;
+    }
+  }
+
+  private sampleBaked(x: number, z: number): number {
+    const data = this.bakedData;
+    if (!data || this.bakedSize <= 0 || this.bakedExtent <= 0) return 1;
+    const n = this.bakedSize;
+    const gx = ((x + this.bakedExtent) / (2 * this.bakedExtent)) * (n - 1);
+    const gz = ((z + this.bakedExtent) / (2 * this.bakedExtent)) * (n - 1);
+    if (gx < 0 || gz < 0 || gx > n - 1 || gz > n - 1) return 1;
+    const x0 = Math.floor(gx);
+    const z0 = Math.floor(gz);
+    const x1 = Math.min(n - 1, x0 + 1);
+    const z1 = Math.min(n - 1, z0 + 1);
+    const fx = gx - x0;
+    const fz = gz - z0;
+    const v00 = data[z0 * n + x0] / 255;
+    const v10 = data[z0 * n + x1] / 255;
+    const v01 = data[z1 * n + x0] / 255;
+    const v11 = data[z1 * n + x1] / 255;
+    return (v00 * (1 - fx) + v10 * fx) * (1 - fz) + (v01 * (1 - fx) + v11 * fx) * fz;
   }
 
   private gridColor(x: number, z: number, y: number, ny: number, out: Float32Array, o: number): void {

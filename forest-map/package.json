@@ -8,7 +8,9 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bake": "esbuild tools/bake/bake.ts --bundle --platform=node --format=esm --outfile=.bake-out.mjs && node .bake-out.mjs",
+    "bench": "esbuild tools/perf-bench/bench.ts --bundle --platform=node --format=esm --outfile=.bench-out.mjs && node .bench-out.mjs"
   },
   "dependencies": {
     "three": "0.160.0"

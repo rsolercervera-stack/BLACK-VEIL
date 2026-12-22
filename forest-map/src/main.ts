@@ -168,6 +168,48 @@ let hud: Hud;
 let audio: ForestAudio;
 let atmosphere: Atmosphere;
 let weapons: WeaponSystem;
+
+// ---- Phase B: baked lightmaps fetched during loading (precarga total) ----
+type BakedWeather = 'dawn' | 'dusk' | 'overcast' | 'night';
+const bakedMaps = new Map<BakedWeather, Uint8Array>();
+let bakedMeta = { size: 0, extent: 0 };
+
+function decodeBase64U8(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function loadBakedMaps(progress: (pct: number) => void): Promise<void> {
+  const base = import.meta.env.BASE_URL || '/';
+  try {
+    const manRes = await fetch(`${base}baked/manifest.json`);
+    if (!manRes.ok) throw new Error(`manifest ${manRes.status}`);
+    const manifest = (await manRes.json()) as { size: number; extent: number; weathers: string[] };
+    bakedMeta = { size: manifest.size, extent: manifest.extent };
+    const names = manifest.weathers;
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i];
+      const res = await fetch(`${base}baked/light-${name}.json`);
+      if (!res.ok) throw new Error(`light-${name} ${res.status}`);
+      const payload = (await res.json()) as { data: string };
+      bakedMaps.set(name as BakedWeather, decodeBase64U8(payload.data));
+      progress(Math.round(((i + 1) / names.length) * 100));
+    }
+    console.info(`[BVForest] baked lightmaps loaded: ${bakedMaps.size} presets (${bakedMeta.size}^2 over ±${bakedMeta.extent} m)`);
+  } catch (err) {
+    console.warn('[BVForest] baked lightmaps unavailable, dynamic lighting only', err);
+    bakedMaps.clear();
+  }
+}
+
+function applyBakedForWeather(name: WeatherName): void {
+  if (!terrain || bakedMaps.size === 0) return;
+  const key = (name === 'rain' ? 'overcast' : name) as BakedWeather;
+  const data = bakedMaps.get(key) ?? null;
+  terrain.setBaked(data, bakedMeta.size, bakedMeta.extent);
+}
 let windMult = 1;
 let started = false;
 
@@ -237,6 +279,7 @@ function applyQuality(name: QualityName): void {
 }
 
 function applyWeather(name: WeatherName): void {
+  applyBakedForWeather(name);
   const w = WEATHERS[name];
   config.weather = name;
   sun.color.setHex(w.sunColor);
@@ -281,10 +324,16 @@ async function init(): Promise<void> {
     if (loadingEl) loadingEl.textContent = text;
     await new Promise((r) => setTimeout(r, 30));
   };
+  await phase('CARGANDO LUZ PRECALCULADA… 0%');
+  await loadBakedMaps((pct) => {
+    if (loadingEl) loadingEl.textContent = `CARGANDO LUZ PRECALCULADA… ${pct}%`;
+  });
+
   await phase('GENERANDO EL TERRENO…');
 
   terrain = new Terrain(config.seed);
   scene.add(terrain.build());
+  applyBakedForWeather(config.weather);
 
   await phase('PLANTANDO EL BOSQUE…');
   vegetation = new Vegetation(terrain);
@@ -334,6 +383,20 @@ async function init(): Promise<void> {
 
   applyQuality(config.quality);
   applyWeather(config.weather);
+
+  // Phase B precarga: compile every program now (async) so the first
+  // shot/frame inside the match never stutters on shader compilation.
+  await phase('COMPILANDO SHADERS…');
+  try {
+    await renderer.compileAsync(scene, camera);
+  } catch {
+    renderer.compile(scene, camera);
+  }
+
+  // Phase B: offline cache (production only; dev keeps HMR semantics).
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => { /* optional */ });
+  }
 
   // ---- menu wiring ----
   const qualitySel = document.getElementById('qualitySel') as HTMLSelectElement;
