@@ -410,6 +410,12 @@ async function init(): Promise<void> {
   started = true;
   hud.message('Pulsa ENTRAR AL BOSQUE para jugar', 6);
 
+  // Phase A (V3): one-line GPU/backend dump for the user's report.
+  console.info(
+    `[BVForest] GPU=${GPU_RENDERER} | vendor=${GPU_VENDOR} | software=${SOFTWARE_RENDERER} | ` +
+    `backend=WebGL2 | DPR=${window.devicePixelRatio || 1} | canvas=${renderer.domElement.width}x${renderer.domElement.height}`,
+  );
+
   // debug/tuning handle for the console
   (window as unknown as { BVFOREST: unknown }).BVFOREST = {
     config, terrain, vegetation, player, audio, weapons,
