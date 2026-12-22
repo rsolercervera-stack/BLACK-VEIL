@@ -68,6 +68,13 @@ void ABVPlayerController::BeginPlay()
 	{
 		ShowMainMenu();
 	}
+	else
+	{
+		// HOTFIX 022: direct map start / PIE / post-travel worlds must
+		// never inherit a stale UI input mode or ignore-input state
+		// left behind by a previous menu on this controller.
+		EnterGameplayMode();
+	}
 }
 
 void ABVPlayerController::SetupInputComponent()
@@ -291,6 +298,21 @@ bool ABVPlayerController::ShouldSkipFrontEnd() const
 	return false;
 }
 
+void ABVPlayerController::OnPossess(APawn* InPawn)
+{
+	Super::OnPossess(InPawn);
+
+	// HOTFIX 022: possessing outside any menu means gameplay input.
+	// Covers possess-after-BeginPlay ordering in PIE/direct starts and
+	// the first pawn after travel. (The EnhancedInput mapping context
+	// itself is registered by the character in SetupPlayerInputComponent
+	// at priority 0, which possession also triggers.)
+	if (!bSmokeActive && !bInMainMenu && !bPauseMenuOpen && !bTravelPending && !bDeveloperMenuOpen)
+	{
+		EnterGameplayMode();
+	}
+}
+
 void ABVPlayerController::ShowMainMenu()
 {
 	if (!MainMenuWidget)
@@ -424,6 +446,14 @@ void ABVPlayerController::RequestTravelToMap(const FString& PackagePath, const F
 	}
 	bInMainMenu = false;
 
+	// HOTFIX 022: leave UI input immediately when Play/Lab/training is
+	// pressed (the loading widget is HitTestInvisible). Previously the
+	// UIOnly mode and ignore-input flags survived into the game world.
+	SetInputMode(FInputModeGameOnly());
+	SetShowMouseCursor(false);
+	SetIgnoreMoveInput(false);
+	SetIgnoreLookInput(false);
+
 	if (UBVGameInstance* GameInstance = Cast<UBVGameInstance>(GetGameInstance()))
 	{
 		GameInstance->bStartInMainMenu = bShowMenuAfterTravel;
@@ -441,8 +471,8 @@ void ABVPlayerController::RequestTravelToMap(const FString& PackagePath, const F
 		LoadingWidget->SetVisibility(ESlateVisibility::Visible);
 	}
 
-	SetIgnoreMoveInput(true);
-	SetIgnoreLookInput(true);
+	// HOTFIX 022: do NOT re-set ignore-input here; input stays in
+	// gameplay mode during the short travel countdown above.
 
 	if (UWorld* World = GetWorld())
 	{

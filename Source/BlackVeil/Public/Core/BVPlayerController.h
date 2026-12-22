@@ -25,6 +25,7 @@ public:
 	ABVPlayerController();
 
 	virtual void BeginPlay() override;
+	virtual void OnPossess(APawn* InPawn) override; // HOTFIX 022: gameplay input on possess
 	virtual void SetupInputComponent() override;
 
 	UFUNCTION(BlueprintCallable, Category = "BV|UI")
