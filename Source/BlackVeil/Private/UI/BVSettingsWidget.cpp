@@ -416,7 +416,7 @@ void UBVSettingsWidget::BuildLayoutIfNeeded()
 			const float ComboX = bLeftColumn ? 214.0f : 602.0f;
 			const int32 Row = bLeftColumn ? i : i - 5;
 			const float Y = 366.0f + Row * 34.0f;
-			MakeLabel(Page, *FString::Printf(TEXT("BVScalLabel%d"), i), BVSettingsWidgetPrivate::ScalabilityNames[i] // HOTFIX 020: defined in the named namespace (019), 14, BVSettingsWidgetPrivate::BvOffWhite, LabelX, Y + 4.0f, 190.0f);
+			MakeLabel(Page, *FString::Printf(TEXT("BVScalLabel%d"), i), BVSettingsWidgetPrivate::ScalabilityNames[i], 14, BVSettingsWidgetPrivate::BvOffWhite, LabelX, Y + 4.0f, 190.0f); // HOTFIX 020/021: qualified namespace name (comment at EOL only)
 			UComboBoxString* Combo = MakeRowCombo(Page, *FString::Printf(TEXT("BVScalCombo%d"), i), ComboX, Y, 150.0f);
 			Combo->AddOption(TEXT("AUTO"));
 			Combo->AddOption(TEXT("BAJO"));
